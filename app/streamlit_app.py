@@ -1,5 +1,10 @@
 """Streamlit application entry point and navigation."""
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import streamlit as st
 
 from app.api_client import get_api_base_url
