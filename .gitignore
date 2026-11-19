@@ -29,7 +29,14 @@ htmlcov/
 *.sqlite
 *.sqlite3
 models/
+!models/
+models/*
+!models/achievement_classifier.joblib
+!models/evaluation_report.json
 data/processed/
+!data/processed/
+data/processed/*
+!data/processed/achievements_dataset.csv
 data/uploads/
 
 # OS files

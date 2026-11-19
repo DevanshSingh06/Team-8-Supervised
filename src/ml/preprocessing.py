@@ -1,12 +1,12 @@
 """Dataset inspection and text preparation for achievement classification."""
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 import pandas as pd
 
 from achievement_platform.dataset.loader import REQUIRED_COLUMNS, SUPPORTED_CATEGORIES
-from achievement_platform.preprocessing.text_preprocessor import preprocess_text
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,14 @@ class PreprocessingResult:
 
     data: pd.DataFrame
     report: PreprocessingReport
+
+
+def normalize_text(text: str) -> str:
+    """Lowercase text, replace punctuation with spaces, and normalize whitespace."""
+    if not isinstance(text, str):
+        raise TypeError("Achievement text must be a string.")
+    text = re.sub(r"[\W_]+", " ", text.casefold(), flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def inspect_dataset(dataset: pd.DataFrame) -> dict[str, Any]:
@@ -76,7 +84,7 @@ def preprocess_dataset(dataset: pd.DataFrame) -> PreprocessingResult:
         if non_string_rows.any():
             raise TypeError(f"All values in '{column}' must be strings.")
 
-    prepared["text"] = prepared["text"].map(preprocess_text)
+    prepared["text"] = prepared["text"].map(normalize_text)
     prepared["category"] = prepared["category"].str.strip()
     nonblank = prepared["text"].ne("") & prepared["category"].ne("")
     prepared = prepared.loc[nonblank].copy()
