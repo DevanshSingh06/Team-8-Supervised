@@ -2,6 +2,8 @@
 
 import streamlit as st
 
+from app.api_client import get_api_base_url
+
 
 def run() -> None:
     """Configure and run the multi-page application."""
@@ -9,6 +11,12 @@ def run() -> None:
         page_title="Student Achievement Intelligence",
         page_icon="🎓",
         layout="wide",
+    )
+    st.sidebar.text_input(
+        "FastAPI backend URL",
+        value=get_api_base_url(),
+        key="backend_url",
+        help="Override the BACKEND_URL environment variable for this session.",
     )
     navigation = st.navigation(
         [

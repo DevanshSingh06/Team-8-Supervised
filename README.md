@@ -1,32 +1,18 @@
 # AI-Powered Student Achievement Intelligence Platform
 
-A modular college project for organizing student achievements and, in later
-phases, classifying achievement descriptions, extracting document text and
-details, detecting possible duplicates, and presenting analytics.
+A modular college project for submitting, classifying, and organizing student
+achievements. The application uses a FastAPI backend for prediction, document
+processing, and SQLite persistence, with a Streamlit frontend for submission,
+analytics, history, and student profiles.
 
-The initial supervised-learning categories are Hackathon, Competition,
-Research Publication, Patent, Certification, Internship, Project, Workshop,
-Sports/Cultural, and Other. The included CSV examples are illustrative sample
-records, not verified claims about real students.
+Supported categories are Hackathon, Competition, Research Publication, Patent,
+Certification, Internship, Project, Workshop, Sports/Cultural, and Other.
+Classification and OCR results are informational; neither establishes that a
+certificate or achievement is authentic.
 
-## Project structure
+## Windows setup
 
-```text
-achievement_platform/   Application modules (ML, preprocessing, OCR, API, UI)
-app/                    Streamlit app, navigation, and pages
-src/                    Backend, database, OCR, and ML integration modules
-data/                   Labeled sample dataset
-scripts/                Dataset validation utility
-tests/                  Basic frontend integration tests
-requirements.txt        Python dependencies
-```
-
-The baseline TF-IDF/logistic-regression pipeline is only defined; it has not
-been trained. No model predictions or evaluation results are included.
-
-## Setup on Windows
-
-Open PowerShell in the project root and create/activate a virtual environment:
+Open PowerShell in the project root:
 
 ```powershell
 py -m venv .venv
@@ -35,68 +21,72 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-If PowerShell prevents environment activation, either use a permitted execution
-policy for your account or run the commands below with
-`.venv\Scripts\python.exe` instead of `python`.
+If PowerShell prevents virtual-environment activation, use
+`.venv\Scripts\python.exe` and `.venv\Scripts\uvicorn.exe` in place of
+`python` and `uvicorn`.
 
-OCR requires the separate Tesseract OCR application in addition to the Python
-`pytesseract` package. Install Tesseract for Windows and ensure `tesseract.exe`
-is on `PATH`; otherwise configure `pytesseract.pytesseract.tesseract_cmd` in
-the OCR module for its installation location.
+### OCR setup
 
-## Validate the sample dataset
+Text submissions and text-based PDFs work without Tesseract. Image uploads and
+scanned PDFs require the separate Tesseract OCR executable on the machine
+running the backend. Install Tesseract for Windows and add `tesseract.exe` to
+that machine's `PATH`. If it is not installed, image OCR is unavailable; OCR
+does not verify document authenticity.
 
-From the project root:
+## Run the application
 
-```powershell
-python -m scripts.validate_dataset
-```
-
-To validate another CSV with the same `text,category` columns:
-
-```powershell
-python -m scripts.validate_dataset .\data\your_dataset.csv
-```
-
-The utility checks that rows are non-empty, required values are present, labels
-are among the ten supported categories, and every category is represented. It
-reports row counts by category; it does not train or evaluate a model.
-
-## Initial local app commands
-
-Start the API:
+Start the backend in one PowerShell terminal:
 
 ```powershell
 uvicorn src.backend.main:app --reload
 ```
 
-Open the Streamlit dashboard:
+Start Streamlit in a second terminal:
 
 ```powershell
 streamlit run app\streamlit_app.py
 ```
 
-The dashboard checks `GET /health`. Configure another API address with the
-`ACHIEVEMENT_API_URL` environment variable. The current backend does not yet
-provide an achievements listing endpoint, so dashboard statistics and history
-are intentionally shown as unavailable rather than fabricated.
+The frontend defaults to `http://127.0.0.1:8000`. Configure another backend
+URL with `BACKEND_URL`, or enter it in the Streamlit sidebar:
 
-Run the frontend integration tests:
+```powershell
+$env:BACKEND_URL = "http://127.0.0.1:8000"
+```
+
+The API stores records in `data\achievements.db` by default. Set
+`ACHIEVEMENT_DB_PATH` to use another SQLite file.
+
+## Tests
+
+With the project environment active, run the complete test suite:
 
 ```powershell
 python -m unittest tests.test_frontend
+python -m unittest tests.test_backend
+python -m unittest tests.test_ml
 ```
 
-## Remaining setup and development
+Or run all three modules in one command:
 
-- Collect and review a larger, consistently labeled dataset before model
-  training; the included examples are only for structure and validation.
-- Install and verify Tesseract separately before using OCR.
-- Add backend endpoints for retrieving student achievement history and profile
-  statistics.
-- Implement the interactive upload, achievement history, and profile pages
-  after the related read endpoints and ML prediction integration are ready.
-- Implement structured information extraction and duplicate candidate review.
-- Add model training, train/test splitting, evaluation, and saved-model loading
-  in a later phase. Do not treat classification or OCR as verification that a
-  certificate or achievement is genuine.
+```powershell
+python -m unittest tests.test_frontend tests.test_backend tests.test_ml
+```
+
+The test suites use mocked HTTP for frontend client tests and isolated SQLite
+databases for backend tests; a running server is not required.
+
+## Project layout
+
+```text
+app/                    Streamlit application, pages, API client, recommendations
+src/backend/            FastAPI application, routes, and response schemas
+src/database/           SQLite persistence
+src/duplicate/          Similarity-based duplicate detection
+src/extraction/         Achievement metadata extraction
+src/ml/                 Text classification and prediction
+src/ocr/                PDF and image text extraction
+data/                   Sample and processed datasets; default SQLite database
+models/                 Saved classifier artifacts
+tests/                  Frontend, backend, and ML tests
+```
