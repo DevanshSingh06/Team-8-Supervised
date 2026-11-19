@@ -3,25 +3,19 @@
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
-from typing import AsyncIterator, Callable
+from typing import AsyncIterator
 
 from fastapi import FastAPI
 
 from src.backend.routes import router
-from src.database.db import initialize_database
-
-DEFAULT_DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "achievements.sqlite3"
-Predictor = Callable[[str], dict[str, str | float]]
+from src.database.db import initialize_database, resolve_database_path
 
 
 def create_app(
     database_path: str | Path | None = None,
-    predictor: Predictor | None = None,
 ) -> FastAPI:
-    """Create the API app with an optional real ML predictor."""
-    resolved_database_path = Path(
-        database_path or os.environ.get("ACHIEVEMENT_DB_PATH", DEFAULT_DATABASE_PATH)
-    )
+    """Create the API app with an optional isolated SQLite database path."""
+    resolved_database_path = resolve_database_path(database_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -33,7 +27,6 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.database_path = resolved_database_path
-    application.state.predictor = predictor
     application.include_router(router)
 
     @application.get("/health")

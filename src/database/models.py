@@ -1,23 +1,29 @@
 """Database record models used by the backend."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 
-@dataclass(frozen=True)
-class StudentRecord:
-    """Student identifier stored for achievement ownership."""
-
-    student_id: str
-    created_at: str
+SourceType = Literal["text", "pdf", "image"]
 
 
 @dataclass(frozen=True)
 class AchievementRecord:
-    """Achievement fields persisted by the SQLite CRUD layer."""
+    """Persisted student achievement and its processing results."""
 
     id: int
     student_id: str
-    text: str
+    raw_text: str
+    source_type: SourceType
+    source_filename: str | None
     predicted_category: str | None
     confidence: float | None
+    title: str | None
+    event_name: str | None
+    organization: str | None
+    achievement_date: str | None
+    award_or_rank: str | None
+    is_duplicate: bool
+    duplicate_of_id: int | None
+    verification_status: str
     created_at: str
