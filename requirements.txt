@@ -1,0 +1,10 @@
+pandas
+numpy
+scikit-learn
+fastapi
+uvicorn[standard]
+streamlit
+PyMuPDF
+pytesseract
+Pillow
+python-multipart
