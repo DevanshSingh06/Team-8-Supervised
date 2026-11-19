@@ -62,6 +62,24 @@ class BackendIntegrationTests(unittest.TestCase):
             },
         )
 
+    def test_information_extractor_recognizes_spelled_out_placements(self) -> None:
+        placements = (
+            "first prize",
+            "second prize",
+            "third prize",
+            "first place",
+            "second place",
+            "third place",
+            "runner up",
+            "finalist",
+        )
+        for placement in placements:
+            with self.subTest(placement=placement):
+                information = extract_information(
+                    f"Our team received {placement} in the event."
+                )
+                self.assertEqual(information["award_or_rank"], placement)
+
     def test_text_submission_returns_real_prediction_and_persists_metadata(self) -> None:
         achievement = self._submit_hackathon_text()
 

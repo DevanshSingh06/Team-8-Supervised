@@ -25,10 +25,10 @@
   "selection_metric": "weighted_f1",
   "models": {
     "tfidf_logistic_regression": {
-      "accuracy": 0.85,
-      "weighted_precision": 0.8476190476190477,
-      "weighted_recall": 0.85,
-      "weighted_f1": 0.841880341880342,
+      "accuracy": 0.8666666666666667,
+      "weighted_precision": 0.8672619047619048,
+      "weighted_recall": 0.8666666666666667,
+      "weighted_f1": 0.8594627594627595,
       "classification_report": {
         "Certification": {
           "precision": 1.0,
@@ -37,9 +37,9 @@
           "support": 6.0
         },
         "Competition": {
-          "precision": 0.5714285714285714,
-          "recall": 0.6666666666666666,
-          "f1-score": 0.6153846153846154,
+          "precision": 0.625,
+          "recall": 0.8333333333333334,
+          "f1-score": 0.7142857142857143,
           "support": 6.0
         },
         "Hackathon": {
@@ -73,9 +73,9 @@
           "support": 6.0
         },
         "Research Publication": {
-          "precision": 0.8571428571428571,
+          "precision": 1.0,
           "recall": 1.0,
-          "f1-score": 0.9230769230769231,
+          "f1-score": 1.0,
           "support": 6.0
         },
         "Sports/Cultural": {
@@ -90,17 +90,17 @@
           "f1-score": 1.0,
           "support": 6.0
         },
-        "accuracy": 0.85,
+        "accuracy": 0.8666666666666667,
         "macro avg": {
-          "precision": 0.8476190476190476,
-          "recall": 0.85,
-          "f1-score": 0.8418803418803419,
+          "precision": 0.8672619047619048,
+          "recall": 0.8666666666666668,
+          "f1-score": 0.8594627594627596,
           "support": 60.0
         },
         "weighted avg": {
-          "precision": 0.8476190476190477,
-          "recall": 0.85,
-          "f1-score": 0.841880341880342,
+          "precision": 0.8672619047619048,
+          "recall": 0.8666666666666667,
+          "f1-score": 0.8594627594627595,
           "support": 60.0
         }
       },
@@ -119,13 +119,13 @@
         ],
         [
           0,
-          4,
+          5,
           0,
           0,
           0,
           0,
           0,
-          1,
+          0,
           1,
           0
         ],
@@ -455,5 +455,5 @@
       ]
     }
   },
-  "trained_at_utc": "2026-11-19T16:22:27.893110+00:00"
+  "trained_at_utc": "2026-11-19T17:15:13.924098+00:00"
 }

@@ -31,7 +31,7 @@ DATE_PATTERN = re.compile(
 )
 AWARD_PATTERNS = (
     r"^\s*(?:award|rank|result)\s*[:\-]\s*(.+?)\s*$",
-    r"\b(?:first|second|third|fourth|1st|2nd|3rd|4th)\s+place\b",
+    r"\b(?:first|second|third|fourth|1st|2nd|3rd|4th)\s+(?:place|prize)\b",
     r"\b(?:gold|silver|bronze)\s+medal\b",
     r"\brunner[- ]up\b",
     r"\bhonou?rable mention\b",

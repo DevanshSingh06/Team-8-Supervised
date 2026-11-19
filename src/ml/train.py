@@ -137,7 +137,7 @@ def train_and_evaluate() -> dict[str, Any]:
         (
             "tfidf_logistic_regression",
             build_tfidf_pipeline(
-                LogisticRegression(max_iter=1000, random_state=RANDOM_STATE)
+                LogisticRegression(C=5.0, max_iter=1000, random_state=RANDOM_STATE)
             ),
         ),
         (
