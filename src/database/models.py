@@ -8,6 +8,16 @@ SourceType = Literal["text", "pdf", "image"]
 
 
 @dataclass(frozen=True)
+class StudentRecord:
+    """Persisted student entry and achievement count."""
+
+    student_id: str
+    student_name: str | None
+    achievement_count: int
+    created_at: str
+
+
+@dataclass(frozen=True)
 class AchievementRecord:
     """Persisted student achievement and its processing results."""
 
@@ -27,3 +37,4 @@ class AchievementRecord:
     duplicate_of_id: int | None
     verification_status: str
     created_at: str
+    student_name: str | None = None

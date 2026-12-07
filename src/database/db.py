@@ -36,6 +36,7 @@ def initialize_database(database_path: str | Path | None = None) -> None:
             """
             CREATE TABLE IF NOT EXISTS students (
                 student_id TEXT PRIMARY KEY,
+                student_name TEXT,
                 created_at TEXT NOT NULL
                     DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
             );
@@ -69,6 +70,12 @@ def initialize_database(database_path: str | Path | None = None) -> None:
                 ON achievements(duplicate_of_id);
             """
         )
+        student_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(students)").fetchall()
+        }
+        if "student_name" not in student_columns:
+            connection.execute("ALTER TABLE students ADD COLUMN student_name TEXT")
         connection.commit()
     finally:
         connection.close()

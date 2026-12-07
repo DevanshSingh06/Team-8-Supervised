@@ -8,7 +8,12 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 
 from src.backend.routes import router
-from src.database.db import initialize_database, resolve_database_path
+from src.database.db import (
+    DEFAULT_DATABASE_PATH,
+    initialize_database,
+    resolve_database_path,
+)
+from src.database.seed import seed_database_if_empty
 
 
 def create_app(
@@ -20,6 +25,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         initialize_database(resolved_database_path)
+        if Path(resolved_database_path).resolve() == DEFAULT_DATABASE_PATH.resolve():
+            seed_database_if_empty(resolved_database_path)
         yield
 
     application = FastAPI(

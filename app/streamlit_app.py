@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import streamlit as st
 
 from app.api_client import get_api_base_url
+from app.theme import apply_custom_theme, render_sidebar_brand
 
 
 def run() -> None:
@@ -17,16 +18,23 @@ def run() -> None:
         page_icon="🎓",
         layout="wide",
     )
+    apply_custom_theme()
+    render_sidebar_brand()
     st.sidebar.text_input(
         "FastAPI backend URL",
         value=get_api_base_url(),
         key="backend_url",
         help="Override the BACKEND_URL environment variable for this session.",
     )
+    st.sidebar.caption(
+        "Tip: Use the searchable dropdowns on Upload, Achievement History, and "
+        "Student Profile (type `12` for registration numbers)."
+    )
     navigation = st.navigation(
         [
             st.Page("pages/dashboard.py", title="Dashboard", icon="📊", default=True),
             st.Page("pages/upload.py", title="Upload Achievement", icon="📄"),
+            st.Page("pages/ai_insights.py", title="AI Intelligence & XAI", icon="🤖"),
             st.Page("pages/achievements.py", title="Achievement History", icon="🏆"),
             st.Page("pages/profile.py", title="Student Profile", icon="👤"),
         ]

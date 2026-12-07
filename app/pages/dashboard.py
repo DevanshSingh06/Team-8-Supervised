@@ -11,10 +11,12 @@ from app.api_client import (
     fetch_analytics_summary,
     get_api_base_url,
 )
+from app.theme import apply_custom_theme
 
 
 def render() -> None:
     """Display backend status and real global achievement metrics."""
+    apply_custom_theme()
     st.title("Student Achievement Dashboard")
     st.caption("A central view of submitted student achievements.")
 
@@ -62,17 +64,18 @@ def render() -> None:
         },
         index=SUPPORTED_CATEGORIES,
     )
-    st.bar_chart(chart_data)
+    st.bar_chart(chart_data, color="#38BDF8")
 
     st.subheader("Recent achievements")
     recent_rows = [
         {
-            "Student": record.get("student_id"),
+            "Reg Number": record.get("student_id"),
+            "Student Name": record.get("student_name") or "—",
             "Category": record.get("predicted_category"),
             "Title": record.get("title"),
             "Created": record.get("created_at"),
         }
-        for record in records[:5]
+        for record in records[:8]
     ]
     st.dataframe(pd.DataFrame(recent_rows), hide_index=True, width="stretch")
 

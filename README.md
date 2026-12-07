@@ -54,8 +54,16 @@ URL with `BACKEND_URL`, or enter it in the Streamlit sidebar:
 $env:BACKEND_URL = "http://127.0.0.1:8000"
 ```
 
-The API stores records in `data\achievements.db` by default. Set
-`ACHIEVEMENT_DB_PATH` to use another SQLite file.
+The API stores records in `data\achievements.db` by default and automatically
+seeds synthetic demo records (15 students with `12xxxxxx` registration numbers
+and 26 achievements) if the default database is empty. You can also seed or
+reset the default database manually:
+
+```powershell
+python -m src.database.seed --force
+```
+
+Set `ACHIEVEMENT_DB_PATH` to use another SQLite file.
 
 ## Tests
 

@@ -1,6 +1,5 @@
 """CRUD operations for students and achievement records."""
 
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
@@ -8,13 +7,26 @@ from typing import Any
 
 from achievement_platform.dataset.loader import SUPPORTED_CATEGORIES
 from src.database.db import connect_database
-from src.database.models import AchievementRecord, SourceType
+from src.database.models import AchievementRecord, SourceType, StudentRecord
 
 RECORD_COLUMNS = """
-    id, student_id, raw_text, source_type, source_filename,
-    predicted_category, confidence, title, event_name, organization,
-    achievement_date, award_or_rank, is_duplicate, duplicate_of_id,
-    verification_status, created_at
+    achievements.id,
+    achievements.student_id,
+    students.student_name AS student_name,
+    achievements.raw_text,
+    achievements.source_type,
+    achievements.source_filename,
+    achievements.predicted_category,
+    achievements.confidence,
+    achievements.title,
+    achievements.event_name,
+    achievements.organization,
+    achievements.achievement_date,
+    achievements.award_or_rank,
+    achievements.is_duplicate,
+    achievements.duplicate_of_id,
+    achievements.verification_status,
+    achievements.created_at
 """
 
 
@@ -24,10 +36,18 @@ def _record_from_row(row: sqlite3.Row) -> AchievementRecord:
     return AchievementRecord(**record)
 
 
+def _normalize_optional_name(student_name: str | None) -> str | None:
+    if student_name is None:
+        return None
+    cleaned = " ".join(student_name.split()).strip()
+    return cleaned or None
+
+
 def create_achievement(
     database_path: str | Path | None,
     *,
     student_id: str,
+    student_name: str | None = None,
     raw_text: str,
     source_type: SourceType,
     source_filename: str | None,
@@ -40,15 +60,22 @@ def create_achievement(
     award_or_rank: str | None,
     is_duplicate: bool,
     duplicate_of_id: int | None,
+    created_at: str | None = None,
 ) -> AchievementRecord:
     """Create the student if needed, store one achievement, and return it."""
-    created_at = datetime.now(timezone.utc).isoformat()
+    resolved_created_at = created_at or datetime.now(timezone.utc).isoformat()
+    cleaned_name = _normalize_optional_name(student_name)
     connection = connect_database(database_path)
     try:
         connection.execute(
-            "INSERT OR IGNORE INTO students (student_id) VALUES (?)",
-            (student_id,),
+            "INSERT OR IGNORE INTO students (student_id, student_name) VALUES (?, ?)",
+            (student_id, cleaned_name),
         )
+        if cleaned_name is not None:
+            connection.execute(
+                "UPDATE students SET student_name = ? WHERE student_id = ?",
+                (cleaned_name, student_id),
+            )
         cursor = connection.execute(
             """
             INSERT INTO achievements (
@@ -73,11 +100,16 @@ def create_achievement(
                 award_or_rank,
                 int(is_duplicate),
                 duplicate_of_id,
-                created_at,
+                resolved_created_at,
             ),
         )
         row = connection.execute(
-            f"SELECT {RECORD_COLUMNS} FROM achievements WHERE id = ?",
+            f"""
+            SELECT {RECORD_COLUMNS}
+            FROM achievements
+            LEFT JOIN students ON achievements.student_id = students.student_id
+            WHERE achievements.id = ?
+            """,
             (cursor.lastrowid,),
         ).fetchone()
         connection.commit()
@@ -87,6 +119,35 @@ def create_achievement(
     if row is None:
         raise RuntimeError("The saved achievement could not be retrieved.")
     return _record_from_row(row)
+
+
+def list_students(database_path: str | Path | None) -> list[StudentRecord]:
+    """Return all registered students ordered by registration number."""
+    connection = connect_database(database_path)
+    try:
+        rows = connection.execute(
+            """
+            SELECT students.student_id,
+                   students.student_name,
+                   COUNT(achievements.id) AS achievement_count,
+                   students.created_at
+            FROM students
+            LEFT JOIN achievements ON achievements.student_id = students.student_id
+            GROUP BY students.student_id, students.student_name, students.created_at
+            ORDER BY students.student_id ASC
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+    return [
+        StudentRecord(
+            student_id=row["student_id"],
+            student_name=row["student_name"],
+            achievement_count=int(row["achievement_count"] or 0),
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
 
 
 def list_achievements_for_student(
@@ -100,8 +161,9 @@ def list_achievements_for_student(
             f"""
             SELECT {RECORD_COLUMNS}
             FROM achievements
-            WHERE student_id = ?
-            ORDER BY created_at DESC, id DESC
+            LEFT JOIN students ON achievements.student_id = students.student_id
+            WHERE achievements.student_id = ?
+            ORDER BY achievements.created_at DESC, achievements.id DESC
             """,
             (student_id,),
         ).fetchall()
@@ -119,15 +181,21 @@ def list_all_achievements(
     try:
         if category is None:
             rows = connection.execute(
-                f"SELECT {RECORD_COLUMNS} FROM achievements ORDER BY created_at DESC, id DESC"
+                f"""
+                SELECT {RECORD_COLUMNS}
+                FROM achievements
+                LEFT JOIN students ON achievements.student_id = students.student_id
+                ORDER BY achievements.created_at DESC, achievements.id DESC
+                """
             ).fetchall()
         else:
             rows = connection.execute(
                 f"""
                 SELECT {RECORD_COLUMNS}
                 FROM achievements
-                WHERE predicted_category = ?
-                ORDER BY created_at DESC, id DESC
+                LEFT JOIN students ON achievements.student_id = students.student_id
+                WHERE achievements.predicted_category = ?
+                ORDER BY achievements.created_at DESC, achievements.id DESC
                 """,
                 (category,),
             ).fetchall()
@@ -173,6 +241,10 @@ def get_student_summary(
     """Return real achievement, category, and duplicate counts for a student."""
     connection = connect_database(database_path)
     try:
+        student_row = connection.execute(
+            "SELECT student_name FROM students WHERE student_id = ?",
+            (student_id,),
+        ).fetchone()
         row = connection.execute(
             """
             SELECT COUNT(*) AS total,
@@ -186,6 +258,7 @@ def get_student_summary(
     finally:
         connection.close()
     return {
+        "student_name": student_row["student_name"] if student_row else None,
         "total_achievements": int(row["total"] or 0),
         "category_distribution": distribution,
         "duplicate_count": int(row["duplicates"] or 0),

@@ -1,5 +1,6 @@
 """Achievement submission, retrieval, and analytics API routes."""
 
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Path as PathParameter
@@ -8,11 +9,23 @@ from pydantic import ValidationError
 
 from achievement_platform.dataset.loader import SUPPORTED_CATEGORIES
 from src.backend.schemas import (
+    AIAnalysisRequest,
+    AIAnalysisResponse,
+    AIModelInfoResponse,
     AchievementListResponse,
     AchievementResponse,
     AnalyticsSummaryResponse,
+    CategoryProbabilityResponse,
+    ContrastiveExplanationResponse,
+    CounterfactualProofResponse,
+    DecisionMathResponse,
+    FeatureContributionResponse,
     PredictionResponse,
+    SimilarAchievementResponse,
     StudentAchievementsResponse,
+    StudentListResponse,
+    StudentSummaryResponse,
+    TokenHighlightResponse,
 )
 from src.database.crud import (
     create_achievement,
@@ -20,11 +33,19 @@ from src.database.crud import (
     get_student_summary,
     list_achievements_for_student,
     list_all_achievements,
+    list_students,
 )
 from src.database.models import AchievementRecord, SourceType
-from src.duplicate.duplicate_detector import find_duplicate
+from src.duplicate.duplicate_detector import (
+    find_duplicate,
+    find_similar_achievements,
+)
 from src.extraction.information_extractor import extract_information
-from src.ml.predict import predict_achievement
+from src.ml.explainability import (
+    explain_achievement,
+    explain_achievement_detailed,
+)
+from src.ml.predict import predict_achievement, predict_achievement_probabilities
 from src.ml.preprocessing import normalize_text
 from src.ocr.document_reader import InvalidDocumentError, read_pdf
 from src.ocr.image_reader import OCRUnavailableError, read_image
@@ -82,10 +103,17 @@ def _clean_submission_text(text: str) -> str:
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
-def _achievement_response(record: AchievementRecord) -> AchievementResponse:
+def _achievement_response(
+    record: AchievementRecord,
+    *,
+    category_probabilities: list[CategoryProbabilityResponse] | None = None,
+    ai_explanation: list[FeatureContributionResponse] | None = None,
+    token_highlights: list[TokenHighlightResponse] | None = None,
+) -> AchievementResponse:
     return AchievementResponse(
         id=record.id,
         student_id=record.student_id,
+        student_name=record.student_name,
         raw_text=record.raw_text,
         source_type=record.source_type,
         source_filename=record.source_filename,
@@ -100,6 +128,9 @@ def _achievement_response(record: AchievementRecord) -> AchievementResponse:
         duplicate_of_id=record.duplicate_of_id,
         verification_status=record.verification_status,
         created_at=record.created_at,
+        category_probabilities=category_probabilities or [],
+        ai_explanation=ai_explanation or [],
+        token_highlights=token_highlights or [],
     )
 
 
@@ -111,6 +142,7 @@ def _achievement_response(record: AchievementRecord) -> AchievementResponse:
 async def submit_achievement(
     request: Request,
     student_id: str = PathParameter(min_length=1, max_length=128),
+    student_name: str | None = Form(default=None),
     text: str | None = Form(default=None),
     file: UploadFile | None = File(default=None),
 ) -> AchievementResponse:
@@ -144,6 +176,19 @@ async def submit_achievement(
 
     try:
         prediction = PredictionResponse(**predict_achievement(raw_text))
+        probabilities = [
+            CategoryProbabilityResponse(**item)
+            for item in predict_achievement_probabilities(raw_text)
+        ]
+        explanation_data = explain_achievement_detailed(raw_text, top_k=8)
+        ai_explanation = [
+            FeatureContributionResponse(**feature)
+            for feature in explanation_data["features"]
+        ]
+        token_highlights = [
+            TokenHighlightResponse(**item)
+            for item in explanation_data["token_highlights"]
+        ]
     except ValidationError as error:
         raise HTTPException(status_code=500, detail="The ML predictor returned an invalid result.") from error
 
@@ -156,6 +201,7 @@ async def submit_achievement(
     record = create_achievement(
         request.app.state.database_path,
         student_id=student_id,
+        student_name=student_name,
         raw_text=raw_text,
         source_type=source_type,
         source_filename=source_filename,
@@ -169,7 +215,30 @@ async def submit_achievement(
         is_duplicate=duplicate is not None,
         duplicate_of_id=duplicate.achievement_id if duplicate else None,
     )
-    return _achievement_response(record)
+    return _achievement_response(
+        record,
+        category_probabilities=probabilities,
+        ai_explanation=ai_explanation,
+        token_highlights=token_highlights,
+    )
+
+
+@router.get("/students", response_model=StudentListResponse)
+def get_students(request: Request) -> StudentListResponse:
+    """List registered students for searchable lookup."""
+    students = list_students(request.app.state.database_path)
+    return StudentListResponse(
+        total_students=len(students),
+        students=[
+            StudentSummaryResponse(
+                student_id=student.student_id,
+                student_name=student.student_name,
+                achievement_count=student.achievement_count,
+                created_at=student.created_at,
+            )
+            for student in students
+        ],
+    )
 
 
 @router.get(
@@ -216,4 +285,96 @@ def get_analytics(request: Request) -> AnalyticsSummaryResponse:
     """Return global counts computed from persisted achievements."""
     return AnalyticsSummaryResponse(
         **get_analytics_summary(request.app.state.database_path)
+    )
+
+
+@router.post("/ai/analyze", response_model=AIAnalysisResponse)
+def analyze_achievement_with_ai(
+    request: Request,
+    payload: AIAnalysisRequest,
+) -> AIAnalysisResponse:
+    """Run live ML classification, XAI keyword attribution, NER/regex extraction, and similarity search."""
+    cleaned_text = _clean_submission_text(payload.text)
+    if not cleaned_text or not normalize_text(cleaned_text):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide achievement text containing readable words.",
+        )
+
+    prediction = PredictionResponse(**predict_achievement(cleaned_text))
+    probabilities = [
+        CategoryProbabilityResponse(**item)
+        for item in predict_achievement_probabilities(cleaned_text)
+    ]
+    explanation = explain_achievement_detailed(cleaned_text, top_k=10)
+    extracted = extract_information(cleaned_text)
+    existing_records = list_all_achievements(request.app.state.database_path)
+    similar_matches = [
+        SimilarAchievementResponse(
+            achievement_id=record.id,
+            student_id=record.student_id,
+            student_name=record.student_name,
+            title=record.title,
+            predicted_category=record.predicted_category,
+            similarity=score,
+        )
+        for record, score in find_similar_achievements(cleaned_text, existing_records, top_k=5)
+    ]
+
+    contrastive_data = explanation["contrastive"]
+    counterfactual_data = explanation["counterfactual"]
+    return AIAnalysisResponse(
+        predicted_category=prediction.predicted_category,
+        confidence=prediction.confidence,
+        explanation_method=str(explanation["method"]),
+        category_probabilities=probabilities,
+        features=[
+            FeatureContributionResponse(**feature)
+            for feature in explanation["features"]
+        ],
+        supporting_features=[
+            FeatureContributionResponse(**feature)
+            for feature in explanation["supporting_features"]
+        ],
+        opposing_features=[
+            FeatureContributionResponse(**feature)
+            for feature in explanation["opposing_features"]
+        ],
+        token_highlights=[
+            TokenHighlightResponse(**item)
+            for item in explanation["token_highlights"]
+        ],
+        decision_math=DecisionMathResponse(**explanation["decision_math"]),
+        contrastive=ContrastiveExplanationResponse(
+            runner_up_category=str(contrastive_data["runner_up_category"]),
+            runner_up_probability=float(contrastive_data["runner_up_probability"]),
+            favoring_predicted=[
+                FeatureContributionResponse(**item)
+                for item in contrastive_data["favoring_predicted"]
+            ],
+            favoring_runner_up=[
+                FeatureContributionResponse(**item)
+                for item in contrastive_data["favoring_runner_up"]
+            ],
+        ),
+        counterfactual=CounterfactualProofResponse(**counterfactual_data),
+        extracted_information=dict(extracted),
+        similar_achievements=similar_matches,
+    )
+
+
+@router.get("/ai/model-info", response_model=AIModelInfoResponse)
+def get_ai_model_info() -> AIModelInfoResponse:
+    """Return trained model comparison and evaluation metrics."""
+    report_path = Path(__file__).resolve().parents[2] / "models" / "evaluation_report.json"
+    if not report_path.is_file():
+        raise HTTPException(status_code=404, detail="Evaluation report not found.")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    return AIModelInfoResponse(
+        selected_model=str(report["selected_model"]),
+        selection_metric=str(report["selection_metric"]),
+        dataset_rows=int(report["dataset_rows"]),
+        dataset_note=str(report.get("dataset_note", "")),
+        trained_at_utc=str(report.get("trained_at_utc", "")),
+        models=dict(report["models"]),
     )

@@ -53,3 +53,26 @@ def predict_achievement(text: str) -> dict[str, str | float]:
         "predicted_category": category,
         "confidence": round(confidence, 4),
     }
+
+
+def predict_achievement_probabilities(text: str) -> list[dict[str, str | float]]:
+    """Return sorted per-category probabilities for the input achievement text."""
+    if not isinstance(text, str) or not normalize_text(text):
+        raise ValueError("Achievement text must be a non-empty string.")
+
+    artifact = _load_model_artifact(str(MODEL_PATH.resolve()))
+    model = artifact["model"]
+    label_encoder = artifact["label_encoder"]
+    probabilities = model.predict_proba([text])[0]
+    class_labels = np.asarray(model.classes_)
+    categories = label_encoder.inverse_transform(class_labels)
+
+    ranked = [
+        {
+            "category": str(category),
+            "probability": round(float(probability), 4),
+        }
+        for category, probability in zip(categories, probabilities)
+    ]
+    ranked.sort(key=lambda item: float(item["probability"]), reverse=True)
+    return ranked

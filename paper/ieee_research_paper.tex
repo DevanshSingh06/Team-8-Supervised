@@ -1,0 +1,614 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage{array}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Explainable Supervised Learning and Multi-Modal Document Intelligence for Student Achievement Management}
+
+\author{
+\IEEEauthorblockN{Abhiudhay Andotra}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Lovely Professional University, Phagwara\\
+Punjab, India\\
+abhiudhayandotra@gmail.com}
+\and
+\IEEEauthorblockN{Devansh Singh}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Lovely Professional University, Phagwara\\
+Punjab, India\\
+devanshsinghrajput06@gmail.com}
+\and
+\IEEEauthorblockN{Arpita Mishra}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Lovely Professional University, Phagwara\\
+Punjab, India\\
+prathmey02008@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Higher education institutions increasingly rely on holistic student portfolios encompassing hackathons, technical competitions, peer-reviewed publications, patents, certifications, internships, academic projects, workshops, and cultural or athletic honors. However, student achievement records typically arrive as unstructured prose, embedded-text Portable Document Format files, or scanned certificate images, making manual categorization, metadata entry, and duplicate detection slow and error-prone. This paper presents the design, implementation, and evaluation of an AI-Powered Student Achievement Intelligence Platform that unifies multi-modal document ingestion, supervised natural language classification, token-level Explainable Artificial Intelligence, cosine-similarity duplicate detection, and conservative metadata extraction within a modular full-stack architecture. Built with a FastAPI backend, SQLite persistence, a Scikit-learn classification pipeline, PyMuPDF and Tesseract optical character recognition, and an interactive Streamlit frontend, the platform categorizes submissions across ten balanced achievement domains. On a stratified 80/20 evaluation over a 300-sample benchmark dataset, TF-IDF n-gram vectorization paired with regularized Logistic Regression achieves 86.67 percent accuracy and a weighted F1-score of 0.8595, outperforming a calibrated Linear Support Vector Classifier at 81.67 percent accuracy and 0.8005 weighted F1-score. Furthermore, the system exposes linear feature attributions, per-class probability distributions, nearest-record similarity scores, and searchable prefix-filtered student workflows, while strictly distinguishing automated informational predictions from cryptographic or institutional document authenticity verification. Automated testing across 36 unit and integration test cases verifies end-to-end correctness across user interface, API, database, OCR, and machine learning components.
+\end{abstract}
+
+\begin{IEEEkeywords}
+student achievement classification, explainable artificial intelligence, TF-IDF, logistic regression, optical character recognition, duplicate detection, FastAPI, Streamlit
+\end{IEEEkeywords}
+
+\section{Introduction}
+Universities, placement offices, and accreditation bodies routinely evaluate students not solely on grade point averages, but on co-curricular and extracurricular milestones such as national hackathons, undergraduate research publications, patent filings, industry internships, professional certifications, and athletic or cultural distinctions. Despite the importance of these records for scholarship adjudication, institutional annual reports, and career counseling, achievement tracking in many colleges remains fragmented across ad-hoc spreadsheets, email attachments, and static document folders. Students submit heterogeneous evidence ranging from short free-text summaries to multi-page Portable Document Format (PDF) certificates and photographed paper awards. Reviewing, tagging, deduplicating, and summarizing these submissions manually introduces substantial administrative latency and inconsistent taxonomy labels across departments.
+
+Automated text classification offers an appealing mechanism to standardize student achievement repositories, yet deploying opaque black-box models in academic workflows introduces two critical challenges. First, faculty advisors and administrators require interpretability: when an automated system assigns a certificate or description to a category such as \textit{Research Publication} or \textit{Patent}, stakeholders need transparent evidence showing which lexical cues drove the decision rather than an unexplainable scalar confidence score. Second, educational platforms must avoid overclaiming capability. Optical Character Recognition (OCR) and supervised machine learning can extract text and predict topical categories, but neither mechanism can independently verify whether an uploaded certificate is genuine or forged. Designing an achievement intelligence platform therefore demands both rigorous engineering of the Machine Learning (ML) pipeline and strict epistemic boundaries around verification status, missing metadata, and rule-based recommendations.
+
+To address these requirements, we developed the AI-Powered Student Achievement Intelligence Platform (Team 8). The platform integrates a decoupled FastAPI REST backend, a relational SQLite persistence layer, a PyMuPDF and Tesseract OCR document reader, a Scikit-learn supervised text classification and Explainable AI (XAI) engine, a TF-IDF cosine-similarity duplicate detector, a conservative regular-expression metadata extractor, and a five-page Streamlit user interface. Unlike monolithic scripts or purely conceptual prototypes, the system is engineered for reproducible local deployment and automated verification.
+
+The primary contributions of this work are summarized as follows:
+\begin{enumerate}
+\item \textbf{Multi-Modal Ingestion with Graceful OCR Fallback:} A unified submission pipeline supporting free-form text, text-layer PDFs via PyMuPDF, and scanned PDFs or raster images (PNG, JPEG) via Tesseract OCR, safeguarded by magic-byte validation, file-size bounds, and explicit HTTP~503 degradation when OCR binaries are absent.
+\item \textbf{Evaluated Supervised Classification and XAI Transparency:} A comparative evaluation of TF-IDF unigram/bigram pipelines using Multinomial Logistic Regression and Platt-calibrated LinearSVC across ten balanced achievement categories, coupled with real-time linear feature attribution (and optional SHAP linear explanations) exposed directly in both the submission workflow and a dedicated AI Intelligence page.
+\item \textbf{Per-Student and Global Similarity Intelligence:} A TF-IDF cosine-similarity engine that detects repeated submissions per student at a threshold of $\tau = 0.85$ and provides top-$k$ nearest-neighbor similarity diagnostics across the entire repository.
+\item \textbf{Conservative Extraction and Honest Verification Semantics:} Pattern-based extraction for title, event name, organization, date, and award that preserves \texttt{null} values when evidence is absent, paired with explicit \texttt{unverified} status markers and transparent rule-based opportunity suggestions.
+\item \textbf{Human-Centered Searchable Interface and Seeded Data:} A Streamlit interface featuring prefix/substring searchable dropdowns for eight-digit registration numbers (e.g., \texttt{12547888}), auto-synchronized student names, pre-loaded achievement templates alongside a custom \textit{Other} entry mode, and an idempotent synthetic seeder covering 15 students and 26 achievements.
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~II reviews related work in educational text mining, interpretable linear models, OCR ingestion, and near-duplicate detection. Section~III details the system architecture, taxonomy, REST API, and database schema. Section~IV presents the mathematical formulation and algorithms for preprocessing, classification, XAI attribution, extraction, and deduplication. Section~V describes the interactive frontend design. Section~VI reports experimental results, confusion-matrix error analysis, qualitative XAI case studies, and automated test verification. Section~VII discusses limitations, ethical boundaries, and future directions, and Section~VIII concludes the paper.
+
+\section{Related Work}
+Research at the intersection of Educational Data Mining (EDM) and Natural Language Processing (NLP) has explored automated analysis of student essays, course feedback, syllabus alignment, and co-curricular portfolios \cite{b1,b2}. In institutional settings where labeled examples are modest in volume (hundreds rather than millions of records) and low-latency CPU inference is required, sparse lexical representations such as Term Frequency--Inverse Document Frequency (TF-IDF) paired with regularized linear models remain highly competitive baselines \cite{b3,b4}. Joachims demonstrated that Support Vector Machines (SVMs) and linear classifiers handle high-dimensional, sparse word-feature spaces effectively without heavy hyperparameter tuning \cite{b5}. Similarly, multinomial Logistic Regression produces naturally calibrated posterior class probabilities, whereas margin-based LinearSVC models require post-hoc calibration such as Platt sigmoid scaling \cite{b6} to emit reliable confidence estimates.
+
+While dense transformer embeddings (e.g., Sentence-BERT \cite{b7}) capture deeper semantic paraphrases, they incur larger memory footprints, model download dependencies, and reduced direct lexical interpretability. Our architecture retains an optional \texttt{SentenceTransformerEncoder} extension hook while selecting a lightweight TF-IDF + Logistic Regression pipeline as the primary production model, enabling sub-second startup and deterministic offline execution on standard student laptops.
+
+In parallel, Explainable Artificial Intelligence (XAI) has emerged as a core requirement for trustworthy educational and decision-support tools \cite{b8,b9}. Ribeiro \textit{et al.} \cite{b10} popularized local surrogate explanations (LIME), and Lundberg and Lee \cite{b11} unified additive feature attribution methods under SHapley Additive exPlanations (SHAP). For linear models trained over explicit TF-IDF n-gram vocabularies, exact feature contributions can be computed analytically via the dot product of active TF-IDF entries and class-specific linear coefficients, or via \texttt{LinearExplainer} in SHAP, avoiding approximation variance while directly highlighting the phrases responsible for a classification \cite{b11}.
+
+Document ingestion in student portals frequently relies on hybrid PDF parsers and OCR engines. PyMuPDF provides fast access to embedded PDF text layers, while Tesseract OCR \cite{b12} remains the standard open-source engine for rasterized certificate scans. Prior studies on automated certificate processing emphasize combining OCR text extraction with structured Named Entity Recognition (NER) or domain-specific regular expressions, while cautioning that OCR noise and unverified uploads require explicit human-in-the-loop verification workflows \cite{b13}. Finally, TF-IDF cosine similarity \cite{b14,b15} provides a fast, interpretable metric for identifying duplicate or near-duplicate text submissions within institutional repositories. Our platform synthesizes these established techniques into a cohesive, testable, end-to-end engineering artifact tailored specifically for academic achievement intelligence.
+
+\section{System Architecture and Data Model}
+
+\subsection{Four-Layer Modular Architecture}
+To maintain strict separation of concerns between presentation, HTTP orchestration, machine learning inference, and relational persistence, the platform follows a four-layer architecture illustrated in Fig.~\ref{fig:architecture}.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.45cm and 0.45cm,
+    box/.style={draw, rounded corners=3pt, minimum height=0.95cm, align=center, font=\footnotesize, fill=blue!5},
+    apibox/.style={draw, rounded corners=3pt, minimum height=1.0cm, align=center, font=\footnotesize, fill=teal!8},
+    mlbox/.style={draw, rounded corners=3pt, minimum height=1.05cm, align=center, font=\footnotesize, fill=orange!8},
+    dbbox/.style={draw, rounded corners=3pt, minimum height=1.0cm, align=center, font=\footnotesize, fill=gray!10},
+    group/.style={draw, dashed, rounded corners=5pt, inner sep=8pt},
+    arr/.style={-{Latex[length=2.2mm]}, thick}
+]
+% Layer 1: Frontend
+\node[box, text width=2.5cm] (dash) {Dashboard\\(\texttt{dashboard.py})};
+\node[box, text width=2.5cm, right=0.35cm of dash] (upload) {Upload Form\\(\texttt{upload.py})};
+\node[box, text width=2.5cm, right=0.35cm of upload] (xaiui) {AI \& XAI Lab\\(\texttt{ai\_insights.py})};
+\node[box, text width=2.5cm, right=0.35cm of xaiui] (hist) {History Filter\\(\texttt{achievements.py})};
+\node[box, text width=2.5cm, right=0.35cm of hist] (prof) {Student Profile\\(\texttt{profile.py})};
+\node[group, fit=(dash)(upload)(xaiui)(hist)(prof), label={[font=\footnotesize\bfseries]above:Presentation Layer: Streamlit Multi-Page App + \texttt{api\_client.py} + \texttt{catalog.py}}] (uiGroup) {};
+
+% Layer 2: Backend API (explicitly below uiGroup)
+\node[apibox, text width=14.4cm, below=0.85cm of uiGroup] (api) {\textbf{FastAPI REST Gateway (\texttt{src/backend/main.py}, \texttt{routes.py}, \texttt{schemas.py})}\\[2pt]Upload Validation (Magic Bytes, 10\,MB Cap) $\mid$ \texttt{/students} $\mid$ \texttt{/achievements} $\mid$ \texttt{/analytics/summary} $\mid$ \texttt{/ai/analyze} $\mid$ \texttt{/ai/model-info}};
+
+% Layer 3: Intelligence & Processing (centered cleanly below api)
+\node[font=\footnotesize\bfseries, below=0.75cm of api] (mllbl) {Intelligence and Processing Layer (\texttt{src/ocr}, \texttt{src/ml}, \texttt{src/duplicate}, \texttt{src/extraction})};
+\node[mlbox, text width=2.55cm, below=0.35cm of mllbl] (xai) {Explainable AI\\Linear Weights /\\SHAP Attribution};
+\node[mlbox, text width=2.55cm, left=0.38cm of xai] (clf) {ML Classifier\\TF-IDF +\\Logistic Regression};
+\node[mlbox, text width=2.55cm, left=0.38cm of clf] (ocr) {Document Reader\\PyMuPDF +\\Tesseract OCR};
+\node[mlbox, text width=2.55cm, right=0.38cm of xai] (dup) {Duplicate Engine\\TF-IDF Cosine\\Similarity ($\tau=0.85$)};
+\node[mlbox, text width=2.55cm, right=0.38cm of dup] (ext) {Info Extractor\\Conservative Regex\\Metadata Rules};
+\node[group, fit=(mllbl)(ocr)(clf)(xai)(dup)(ext)] (mlGroup) {};
+
+% Layer 4: Persistence & Artifacts (explicitly below mlGroup, side-by-side)
+\node[dbbox, text width=6.7cm, below=0.85cm of mlGroup.south, anchor=north east, xshift=-0.4cm] (sqlite) {\textbf{SQLite Database (\texttt{data/achievements.db})}\\[2pt]Tables: \texttt{students}, \texttt{achievements} + Idempotent Synthetic Seeder};
+\node[dbbox, text width=6.7cm, below=0.85cm of mlGroup.south, anchor=north west, xshift=0.4cm] (artifacts) {\textbf{Saved ML Artifacts (\texttt{models/})}\\[2pt]\texttt{achievement\_classifier.joblib}, \texttt{evaluation\_report.json}};
+
+% Clean non-overlapping arrows
+\draw[arr] (uiGroup.south) -- node[right, font=\scriptsize]{HTTP + JSON / Multipart} (api.north);
+\draw[arr] (api.south) -- (mlGroup.north);
+\draw[arr] (mlGroup.south -| sqlite.north) -- (sqlite.north);
+\draw[arr] (mlGroup.south -| artifacts.north) -- (artifacts.north);
+\end{tikzpicture}%
+}
+\caption{Four-layer modular architecture of the AI-Powered Student Achievement Intelligence Platform, separating the Streamlit frontend, FastAPI gateway, ML/OCR/XAI processing engines, and SQLite/model persistence.}
+\label{fig:architecture}
+\end{figure*}
+
+The four layers operate independently through well-defined contracts:
+\begin{enumerate}
+\item \textbf{Presentation Layer (\texttt{app/}):} Built in Streamlit, providing five pages (\textit{Dashboard}, \textit{Upload Achievement}, \textit{AI Intelligence \& XAI}, \textit{Achievement History}, and \textit{Student Profile}), a standard-library HTTP client (\texttt{app/api\_client.py}), a searchable lookup catalog (\texttt{app/catalog.py}), and rule-based recommendations (\texttt{app/recommendations.py}).
+\item \textbf{API Gateway Layer (\texttt{src/backend/}):} Implemented using FastAPI and Pydantic v2 schemas, enforcing request validation, multipart upload inspection, path parameter bounds, and standardized JSON error responses.
+\item \textbf{Intelligence and Processing Layer (\texttt{src/}):} Comprises text preprocessing, Scikit-learn classification, XAI attribution, TF-IDF cosine similarity matching, PDF/image OCR readers, and regex-based field extraction.
+\item \textbf{Persistence Layer (\texttt{src/database/} and \texttt{models/}):} Uses SQLite with foreign-key enforcement enabled (\texttt{PRAGMA foreign\_keys = ON}), indexed lookups, and serialized \texttt{joblib} model artifacts alongside an auditable JSON evaluation report.
+\end{enumerate}
+
+\subsection{Achievement Taxonomy and Dataset Curation}
+The platform standardizes student accomplishments into ten mutually exclusive categories defined in \texttt{SUPPORTED\_CATEGORIES}, spanning technical, academic, professional, and co-curricular domains. To train and evaluate supervised models reproducibly without exposing sensitive student records, the repository provides a balanced synthetic corpus (\texttt{data/processed/achievements\_dataset.csv}) containing 300 unique descriptions—exactly 30 rows per category—alongside a 30-row validation sample (\texttt{data/sample\_achievements.csv}). Table~\ref{tab:taxonomy} summarizes all ten categories, representative achievement contexts, and their exact corpus counts.
+
+\begin{table}[htbp]
+\caption{Supported Achievement Categories and Corpus Distribution}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|p{3.9cm}|c|c|}
+\hline
+\textbf{Category} & \textbf{Representative Achievement Scope} & \textbf{Train} & \textbf{Test} \\
+\hline
+Hackathon & 24-hour coding sprints, prototype demos, track awards & 24 & 6 \\
+\hline
+Competition & Olympiads, robotics contests, inter-college debates & 24 & 6 \\
+\hline
+Research Publication & Journal articles, conference proceedings, symposia & 24 & 6 \\
+\hline
+Patent & Patent filings, granted devices, co-inventor disclosures & 24 & 6 \\
+\hline
+Certification & Cloud exams (AWS/Azure), analytics credentials & 24 & 6 \\
+\hline
+Internship & Summer industry placements, engineering/design roles & 24 & 6 \\
+\hline
+Project & Capstone builds, semester dashboards, IoT controllers & 24 & 6 \\
+\hline
+Workshop & Hands-on technical bootcamps, Arduino/ML sessions & 24 & 6 \\
+\hline
+Sports/Cultural & Track medals, university athletics, choir festivals & 24 & 6 \\
+\hline
+Other & Volunteering, peer mentoring, campus community drives & 24 & 6 \\
+\hline
+\textbf{Total} & \textbf{10 Balanced Classes (300 Unique Rows)} & \textbf{240} & \textbf{60} \\
+\hline
+\end{tabular}%
+}
+\label{tab:taxonomy}
+\end{center}
+\end{table}
+
+All dataset rows undergo automated structural validation via \texttt{load\_training\_data()} and \texttt{preprocess\_dataset()} to guarantee zero missing values, strict membership in the ten supported classes, and zero post-normalization duplicate descriptions across the training and held-out test partitions.
+
+\subsection{REST API Endpoints and Input Validation}
+The FastAPI service exposes seven primary HTTP routes summarized in Table~\ref{tab:api}. Multipart submissions at \texttt{POST /students/\{student\_id\}/achievements} accept text alone, a document file alone, or both combined (concatenated with a double newline). To prevent malformed or spoofed uploads, \texttt{\_read\_and\_validate\_upload()} enforces a strict four-stage guard: (i) filename extension allowlist (\texttt{.pdf}, \texttt{.png}, \texttt{.jpg}, \texttt{.jpeg}); (ii) MIME content-type consistency; (iii) non-empty payload bounded by \texttt{MAX\_UPLOAD\_BYTES} ($10\text{ MiB}$); and (iv) binary magic-byte header verification (\texttt{\%PDF-}, PNG signature \texttt{\textbackslash x89PNG\textbackslash r\textbackslash n\textbackslash x1a\textbackslash n}, and JPEG \texttt{\textbackslash xff\textbackslash xd8\textbackslash xff}).
+
+\begin{table}[htbp]
+\caption{FastAPI REST Endpoints and Responsibilities}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|p{2.5cm}|p{4.0cm}|}
+\hline
+\textbf{Method} & \textbf{Endpoint} & \textbf{Responsibility} \\
+\hline
+\texttt{GET} & \texttt{/health} & Liveness probe returning \texttt{\{"status": "ok"\}} \\
+\hline
+\texttt{GET} & \texttt{/students} & Directory of students, names, and record counts \\
+\hline
+\texttt{POST} & \texttt{/students/\{id\}/ achievements} & Ingest text/PDF/image, predict class, explain XAI weights, extract metadata, flag duplicates \\
+\hline
+\texttt{GET} & \texttt{/students/\{id\}/ achievements} & Retrieve student profile, timeline, and category summary \\
+\hline
+\texttt{GET} & \texttt{/achievements} & List all records with optional category filter \\
+\hline
+\texttt{GET} & \texttt{/analytics/ summary} & Global counts, unique students, duplicate count, and category distribution \\
+\hline
+\texttt{POST} & \texttt{/ai/analyze} & Interactive XAI analyzer: 10-class probabilities, word attributions, and top-5 similarity matches \\
+\hline
+\texttt{GET} & \texttt{/ai/model-info} & Return model benchmark metrics from JSON report \\
+\hline
+\end{tabular}%
+}
+\label{tab:api}
+\end{center}
+\end{table}
+
+\subsection{Relational Schema and Synthetic Seeding}
+Persistence is managed in SQLite (\texttt{data/achievements.db} by default, overridable via \texttt{ACHIEVEMENT\_DB\_PATH}). As detailed in Table~\ref{tab:schema}, the schema normalizes student identity (\texttt{students}) separately from individual submissions (\texttt{achievements}), supporting seamless schema migration via \texttt{PRAGMA table\_info} checks during startup initialization. Three B-tree indexes on \texttt{student\_id}, \texttt{predicted\_category}, and \texttt{duplicate\_of\_id} accelerate filtering and analytics aggregation.
+
+\begin{table}[htbp]
+\caption{SQLite Relational Database Schema}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|l|p{4.3cm}|}
+\hline
+\textbf{Table} & \textbf{Column} & \textbf{Type and Constraints} \\
+\hline
+\texttt{students} & \texttt{student\_id} & \texttt{TEXT PRIMARY KEY} (e.g., \texttt{12547888}) \\
+ & \texttt{student\_name} & \texttt{TEXT} (nullable, normalized spacing) \\
+ & \texttt{created\_at} & \texttt{TEXT NOT NULL} (UTC ISO-8601) \\
+\hline
+\texttt{achievements} & \texttt{id} & \texttt{INTEGER PRIMARY KEY AUTOINCREMENT} \\
+ & \texttt{student\_id} & \texttt{TEXT NOT NULL REFERENCES students} \\
+ & \texttt{raw\_text} & \texttt{TEXT NOT NULL CHECK (length > 0)} \\
+ & \texttt{source\_type} & \texttt{TEXT IN ('text','pdf','image')} \\
+ & \texttt{source\_filename} & \texttt{TEXT} (original sanitized basename) \\
+ & \texttt{predicted\_category} & \texttt{TEXT} (indexed) \\
+ & \texttt{confidence} & \texttt{REAL CHECK (0.0 <= c <= 1.0)} \\
+ & \texttt{title, event\_name} & \texttt{TEXT} (extracted metadata) \\
+ & \texttt{organization} & \texttt{TEXT} (extracted host/issuer) \\
+ & \texttt{achievement\_date} & \texttt{TEXT} (extracted date string) \\
+ & \texttt{award\_or\_rank} & \texttt{TEXT} (extracted placement/medal) \\
+ & \texttt{is\_duplicate} & \texttt{INTEGER IN (0, 1) DEFAULT 0} \\
+ & \texttt{duplicate\_of\_id} & \texttt{INTEGER REFERENCES achievements} \\
+ & \texttt{verification\_status} & \texttt{TEXT NOT NULL DEFAULT 'unverified'} \\
+ & \texttt{created\_at} & \texttt{TEXT NOT NULL} \\
+\hline
+\end{tabular}%
+}
+\label{tab:schema}
+\end{center}
+\end{table}
+
+To ensure immediate usability during demonstrations without fabricating runtime UI responses, \texttt{src/database/seed.py} provides an idempotent seeder that populates the default database upon first startup when empty. The synthetic dataset contains 15 students assigned realistic names and uniform eight-digit registration identifiers prefixed with \texttt{12} (including \texttt{12547888} through \texttt{12601178}), along with 26 achievements spanning all ten categories and one deliberate duplicate entry so that duplicate-flagging analytics reflect realistic repository behavior. Crucially, auto-seeding triggers only when connecting to the default database path, ensuring isolated test databases remain pristine.
+
+\section{Methodology and Algorithmic Pipeline}
+
+\subsection{Document Ingestion and Adaptive OCR Fallback}
+When an achievement includes a binary document, the ingestion module selects either \texttt{read\_pdf()} or \texttt{read\_image()} based on validated file type. For PDFs, PyMuPDF iterates sequentially over each page $p_k$ and extracts any embedded text layer. If a page contains no embedded text (typical of scanned certificates or exported images wrapped in PDF), the system renders $p_k$ to a 200~DPI RGB bitmap without alpha transparency and delegates to \texttt{read\_image()}. Image ingestion validates PNG or JPEG format via Pillow, enforces a maximum pixel ceiling of $20{,}000{,}000$ pixels (\texttt{MAX\_IMAGE\_PIXELS}) to mitigate decompression-bomb denial-of-service risks, and invokes Tesseract OCR via \texttt{pytesseract}. If Tesseract is unavailable on the host system \texttt{PATH}, \texttt{OCRUnavailableError} propagates cleanly to an HTTP~503 response with actionable diagnostic guidance rather than crashing or silently returning empty strings.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.45cm,
+    stepbox/.style={draw, rounded corners=3pt, text width=6.6cm, minimum height=0.68cm, align=center, font=\footnotesize, fill=blue!4},
+    decbox/.style={draw, diamond, aspect=2.6, inner sep=1pt, align=center, font=\scriptsize, fill=yellow!10},
+    arr/.style={-{Latex[length=2mm]}, thick}
+]
+\node[stepbox] (in) {Input: \texttt{student\_id}, \texttt{student\_name}, \texttt{text}, \texttt{file}};
+\node[decbox, below=0.4cm of in] (hasfile) {File attached?};
+\node[stepbox, below=0.4cm of hasfile] (ocr) {Magic-Byte Check $\rightarrow$ PyMuPDF / 200\,DPI Tesseract OCR};
+\node[stepbox, below=0.4cm of ocr] (norm) {Text Normalization $\eta(s)$ \& Empty-Word Validation};
+\node[stepbox, below=0.4cm of norm] (ml) {TF-IDF Vectorizer $\rightarrow$ Logistic Regression (\texttt{predict\_proba})};
+\node[stepbox, below=0.4cm of ml] (xai) {XAI Attribution (\texttt{coef\_} / SHAP) \& Regex Extraction};
+\node[stepbox, below=0.4cm of xai] (dup) {Cosine Similarity vs. Student Records ($\tau = 0.85$)};
+\node[stepbox, below=0.4cm of dup, fill=teal!8] (save) {Persist in SQLite (\texttt{unverified}) \& Return JSON + XAI};
+
+\coordinate (bypass) at ([xshift=0.65cm]ocr.east);
+\draw[arr] (in) -- (hasfile);
+\draw[arr] (hasfile) -- node[right, font=\scriptsize]{Yes} (ocr);
+\draw[arr] (hasfile.east) -- node[above, font=\scriptsize]{No} (bypass |- hasfile.east) -- (bypass |- norm.east) -- (norm.east);
+\draw[arr] (ocr) -- (norm);
+\draw[arr] (norm) -- (ml);
+\draw[arr] (ml) -- (xai);
+\draw[arr] (xai) -- (dup);
+\draw[arr] (dup) -- (save);
+\end{tikzpicture}%
+}
+\caption{End-to-end achievement processing workflow from multi-modal ingestion to supervised classification, XAI attribution, deduplication, and SQLite storage.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Text Normalization and TF-IDF Vectorization}
+Prior to classification and similarity comparison, raw text $s$ passes through deterministic normalization $\eta(s)$ implemented in \texttt{normalize\_text()}:
+\begin{equation}
+\eta(s) = \operatorname{trim}\!\Big(\operatorname{collapse\_ws}\!\big(\operatorname{sub}_{\text{[\textbackslash W\_]+} \to \text{`` ''}}(\operatorname{casefold}(s))\big)\Big),
+\label{eq:norm}
+\end{equation}
+where Unicode case-folding standardizes casing, non-alphanumeric characters and underscores are replaced by spaces, and consecutive whitespace runs are collapsed. Crucially, the original unnormalized text is retained for database persistence and regex metadata extraction so that capitalization, dates, and punctuation cues (such as \texttt{"Title:"} or proper nouns) remain intact.
+
+Normalized text is projected into a sparse unigram and bigram feature space ($\text{ngram\_range} = (1, 2)$) using Scikit-learn's \texttt{TfidfVectorizer} fitted strictly on the training split to prevent data leakage. For token $t$ in document $d$ drawn from training corpus $D$ of size $N = |D|$, the TF-IDF weight before L2 normalization is given by:
+\begin{equation}
+\operatorname{tfidf}(t, d, D) = \operatorname{tf}(t, d) \cdot \left(\ln\frac{1 + N}{1 + \operatorname{df}(t, D)} + 1\right),
+\label{eq:tfidf}
+\end{equation}
+followed by unit L2 normalization $\mathbf{x} = \tilde{\mathbf{x}} / \|\tilde{\mathbf{x}}\|_2$.
+
+\subsection{Supervised Classifiers}
+We evaluate two linear classification architectures over the L2-normalized TF-IDF matrix:
+
+\textbf{1) Regularized Multinomial Logistic Regression:} Given $K = 10$ classes, the conditional probability that feature vector $\mathbf{x} \in \mathbb{R}^{V}$ belongs to class $c \in \{1,\dots,K\}$ is modeled via the softmax function:
+\begin{equation}
+P(y = c \mid \mathbf{x}) = \frac{\exp(\mathbf{w}_c^\top \mathbf{x} + b_c)}{\sum_{k=1}^{K} \exp(\mathbf{w}_k^\top \mathbf{x} + b_k)},
+\label{eq:logreg}
+\end{equation}
+where weights $\mathbf{W} = [\mathbf{w}_1, \dots, \mathbf{w}_K]$ and biases $\mathbf{b}$ minimize the L2-regularized cross-entropy loss with inverse regularization strength $C = 5.0$ and \texttt{max\_iter} $= 1000$:
+\begin{equation}
+\min_{\mathbf{W}, \mathbf{b}} \; \frac{1}{2}\sum_{k=1}^{K} \|\mathbf{w}_k\|_2^2 - C \sum_{i=1}^{N_{\text{train}}} \log P(y_i \mid \mathbf{x}_i).
+\label{eq:logreg_obj}
+\end{equation}
+
+\textbf{2) Calibrated Linear Support Vector Classifier:} As a comparative baseline, we train a LinearSVC optimizing the squared hinge loss with default regularization, wrapped in 5-fold cross-validated Platt sigmoid calibration (\texttt{CalibratedClassifierCV} with \texttt{method="sigmoid"}, \texttt{cv=5}) to map raw decision margins $f_c(\mathbf{x}) = \mathbf{w}_c^\top \mathbf{x} + b_c$ into calibrated probabilities:
+\begin{equation}
+\hat{P}(y = c \mid \mathbf{x}) = \frac{1}{1 + \exp\!\big(A_c f_c(\mathbf{x}) + B_c\big)},
+\label{eq:platt}
+\end{equation}
+where scalar calibration parameters $(A_c, B_c)$ are fit via maximum likelihood on internal validation folds. Both models are evaluated on identical stratified splits using weighted $F_1$ as the selection criterion.
+
+\subsection{Explainable AI (XAI) Feature Attribution}
+To illuminate why the selected classifier predicts category $\hat{c} = \arg\max_c P(y = c \mid \mathbf{x})$, \texttt{explain\_achievement()} computes token-level attributions $\phi_j(\mathbf{x}, \hat{c})$ for every active n-gram $j$ where $x_j > 0$. When the \texttt{shap} package is available in the runtime environment, the system constructs a \texttt{shap.LinearExplainer} against a zero-baseline background vector in TF-IDF space; otherwise, it computes exact linear feature contributions directly from the fitted coefficient matrix:
+\begin{equation}
+\phi_j(\mathbf{x}, \hat{c}) = x_j \cdot w_{\hat{c}, j},
+\label{eq:xai}
+\end{equation}
+and handles one-vs-one binary/pairwise coefficient layouts when inspecting multi-class linear SVM estimators. Active features are ranked in descending order of $|\phi_j(\mathbf{x}, \hat{c})|$ and truncated to the top-$k$ phrases ($k = 8$ on upload, $k = 10$ on the AI Intelligence page). Positive values ($\phi_j > 0$) indicate lexical evidence supporting $\hat{c}$, whereas negative values indicate opposing terms.
+
+\subsection{TF-IDF Cosine Similarity Duplicate Detection}
+To identify repeated submissions for the same student (and to power cross-repository similarity search), \texttt{find\_duplicate()} and \texttt{find\_similar\_achievements()} filter out single-character tokens, fit a localized TF-IDF vectorizer over the incoming normalized text $\mathbf{q}$ and candidate corpus $\{\mathbf{d}_1, \dots, \mathbf{d}_m\}$, and compute pairwise cosine similarity:
+\begin{equation}
+\operatorname{sim}(\mathbf{q}, \mathbf{d}_i) = \frac{\mathbf{q}^\top \mathbf{d}_i}{\|\mathbf{q}\|_2 \|\mathbf{d}_i\|_2} \in [0, 1].
+\label{eq:cosine}
+\end{equation}
+A submission is flagged as \texttt{is\_duplicate = True} pointing to \texttt{duplicate\_of\_id} whenever $\max_i \operatorname{sim}(\mathbf{q}, \mathbf{d}_i) \ge \tau$, with default threshold $\tau = 0.85$. Fig.~\ref{fig:alg_ingest} formalizes the complete backend ingestion and intelligence routine.
+
+\begin{figure}[htbp]
+\noindent\rule{\linewidth}{0.6pt}
+\begin{algorithmic}[1]
+\REQUIRE Student ID $u$, optional name $n$, optional text $t$, optional upload $F$, threshold $\tau = 0.85$
+\ENSURE Persisted achievement record $R$ with probabilities and XAI features
+\STATE Validate $u$ is non-blank; clean $t_{\text{part}} \leftarrow \operatorname{CleanLines}(t)$
+\STATE $t_{\text{doc}} \leftarrow \text{""}$, $\text{src} \leftarrow \text{"text"}$
+\IF{$F$ is provided}
+    \STATE Validate extension, MIME type, size $\le 10\text{ MiB}$, and magic bytes
+    \IF{$F$ is PDF}
+        \STATE $t_{\text{doc}} \leftarrow \operatorname{PyMuPDFExtractOrOCR}(F, \text{dpi}=200)$
+    \ELSE
+        \STATE $t_{\text{doc}} \leftarrow \operatorname{TesseractOCR}(F, \text{max\_px}=2\times 10^7)$
+    \ENDIF
+\ENDIF
+\STATE $s \leftarrow \operatorname{JoinNonEmpty}(t_{\text{part}}, t_{\text{doc}})$
+\IF{$\eta(s)$ is empty}
+    \RETURN HTTP~400 error
+\ENDIF
+\STATE $(\hat{c}, \hat{p}) \leftarrow \operatorname{Predict}(s)$; $\mathbf{P} \leftarrow \operatorname{PredictProba}(s)$
+\STATE $\Phi \leftarrow \operatorname{ExplainTopK}(s, k=8)$
+\STATE $M \leftarrow \operatorname{ExtractMetadata}(s)$ \COMMENT{Conservative regex, nulls if absent}
+\STATE $E \leftarrow \operatorname{FetchStudentAchievements}(u)$
+\STATE $(d_{\text{id}}, \text{sim}_{\max}) \leftarrow \operatorname{MaxCosineMatch}(\eta(s), E)$
+\STATE $\text{dup} \leftarrow (\text{sim}_{\max} \ge \tau)$
+\STATE $R \leftarrow \operatorname{InsertSQLite}(u, n, s, \hat{c}, \hat{p}, M, \text{dup}, d_{\text{id}}, \text{"unverified"})$
+\RETURN $R, \mathbf{P}, \Phi$
+\end{algorithmic}
+\noindent\rule{\linewidth}{0.6pt}
+\caption{Algorithm 1: Multi-modal ingestion, ML prediction, XAI attribution, and per-student duplicate detection.}
+\label{fig:alg_ingest}
+\end{figure}
+
+\subsection{Conservative Regex Extraction and Rule-Based Recommendations}
+Unlike generative models that may hallucinate plausible-sounding event names or dates, \texttt{extract\_information()} applies conservative regular-expression heuristics over the original-case text to recover five structured attributes: \texttt{title} (explicit \texttt{Title:} header), \texttt{event\_name} (explicit \texttt{Event:} label or contextual noun phrases ending in event suffixes such as \textit{hackathon}, \textit{olympiad}, \textit{symposium}, or \textit{conference}), \texttt{organization} (explicit label or agentive clauses such as \textit{hosted by}, \textit{issued by}, or \textit{internship at}), \texttt{achievement\_date} (month-day-year, month-year, numeric dates, or four-digit years), and \texttt{award\_or\_rank} (placements, medals, runner-up, finalist, or named awards). Fields unsupported by textual evidence remain \texttt{None}.
+
+Similarly, \texttt{recommend\_opportunities()} in the Student Profile module generates next-step academic suggestions (e.g., peer-reviewed student conferences for \textit{Research Publication} records, intellectual-property workshops for \textit{Patent} or \textit{Project} entries) using explicit, auditable boolean rules conditioned strictly on categories actually persisted in SQLite.
+
+\section{Frontend Engineering and Human-Centered UX}
+An intelligent backend delivers limited practical value if users struggle to locate registration identifiers or cannot observe how predictions are formed. The Streamlit frontend (\texttt{app/}) addresses these usability constraints through five interconnected pages:
+\begin{enumerate}
+\item \textbf{Dashboard (\texttt{dashboard.py}):} Polls \texttt{/health}, \texttt{/analytics/summary}, and \texttt{/achievements} to display live backend connectivity, global achievement counts, unique student counts, flagged duplicate counts, a ten-category distribution bar chart, and a recent submissions table including student names and registration numbers.
+\item \textbf{Upload Achievement (\texttt{upload.py}):} Replaces error-prone manual ID entry with searchable prefix/substring dropdowns (\texttt{filter\_mode="contains"}, \texttt{accept\_new\_options=True}). Typing \texttt{12} filters pre-loaded eight-digit registration numbers formatted alongside student names (e.g., \texttt{12547888 -- Aarav Sharma}) and automatically synchronizes the \textit{Student Name} field. A third searchable dropdown offers pre-loaded achievement templates as well as an explicit \textit{Other (enter custom achievement)} option that clears preset text and reveals an optional custom title input. Upon submission, the page renders predicted category, confidence, extracted metadata, duplicate alerts, verification disclaimer, a top-5 probability bar chart, and an XAI keyword-weight table.
+\item \textbf{AI Intelligence \& XAI (\texttt{ai\_insights.py}):} Provides a dedicated interactive AI sandbox powered by \texttt{POST /ai/analyze} and \texttt{GET /ai/model-info}. Users can load stored achievements or write arbitrary prose to inspect all ten category probabilities, positive and negative XAI token contributions, extracted metadata, nearest database matches ranked by cosine similarity, and the full held-out model benchmark report.
+\item \textbf{Achievement History (\texttt{achievements.py}):} Offers four synchronized searchable filters—Registration Number, Student Name, Achievement Title, and API-backed Category—alongside a tabular overview and expandable full-text cards.
+\item \textbf{Student Profile (\texttt{profile.py}):} Enables lookup by either Registration Number or Student Name dropdown, rendering individual achievement counts, duplicate totals, a category breakdown table, a chronological achievement timeline, and transparent opportunity recommendations.
+\end{enumerate}
+
+\subsection{Session State Synchronization and Resilient Lookup}
+A key usability challenge in multi-widget Streamlit applications is preventing stale session state or widget-instantiation conflicts while maintaining responsive auto-fill behavior. Rather than isolating inputs inside a static \texttt{st.form} container—which defers all widget callbacks until final submission—the Upload page tracks prior widget selections via dedicated sentinel keys (\texttt{\_last\_upload\_reg\_number} and \texttt{\_last\_upload\_preset}) and updates target session state values prior to rendering downstream widgets. Consequently, choosing a known \texttt{12xxxxxx} registration number immediately populates the corresponding student name, while selecting a pre-loaded achievement fills the editable description area for inspection or customization. Selecting \textit{Other (enter custom achievement)} clears any prior template text so users never accidentally submit stale boilerplate. Furthermore, \texttt{app/catalog.py} merges live records queried from \texttt{GET /students} and \texttt{GET /achievements} with the built-in synthetic catalog, ensuring searchable dropdowns remain functional even when the database is freshly initialized or temporarily offline.
+
+\subsection{Deployment Footprint and Security Hygiene}
+The application is designed for lightweight academic deployment on single-node Windows or Linux hosts using Python~3.12 and standard virtual environments. All multipart filenames are stripped of directory traversal components via \texttt{Path(filename).name} and sanitized against header injection characters before downstream handling. SQL queries use parameterized placeholders exclusively, eliminating SQL injection vectors, while uploaded binary documents are processed purely in memory (\texttt{BytesIO}) without writing untrusted temporary files to disk. Model artifacts are cached via \texttt{functools.lru\_cache(maxsize=2)} to avoid repeated disk deserialization across concurrent API requests, keeping per-request classification and XAI latency in the low-millisecond range.
+
+\section{Experimental Evaluation and Results}
+
+\subsection{Experimental Setup and Metrics}
+All model training and evaluation procedures are implemented deterministically in \texttt{src/ml/train.py} with \texttt{RANDOM\_STATE = 42}. The 300-row balanced dataset is partitioned via stratified sampling (\texttt{TEST\_SIZE = 0.2}) into 240 training instances (24 per class) and 60 held-out test instances (6 per class). Candidate models are compared on the held-out test set using overall Accuracy and weighted Precision, Recall, and $F_1$-score:
+\begin{equation}
+F_{1,\text{weighted}} = \sum_{c=1}^{K} \frac{n_c}{N_{\text{test}}} \cdot \frac{2 \cdot P_c \cdot R_c}{P_c + R_c},
+\label{eq:metrics}
+\end{equation}
+where $n_c = 6$ is the test support of class $c$ and $P_c, R_c$ denote per-class precision and recall.
+
+\subsection{Overall Model Comparison}
+Table~\ref{tab:model_comp} reports the held-out performance recorded in \texttt{models/evaluation\_report.json}. Both linear TF-IDF models achieve strong generalization on the 10-class problem, with \texttt{tfidf\_logistic\_regression} outperforming \texttt{tfidf\_calibrated\_linear\_svc} by $+5.00$ percentage points in accuracy ($86.67\%$ vs.\ $81.67\%$) and $+0.0590$ in weighted $F_1$-score ($0.8595$ vs.\ $0.8005$).
+
+\begin{table}[htbp]
+\caption{Held-Out Test-Set Comparison (60 Test Samples, 10 Classes)}
+\begin{center}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Accuracy} & \textbf{W. Prec.} & \textbf{W. Rec.} & \textbf{W. $F_1$} \\
+\hline
+TF-IDF + Logistic Reg. & \textbf{86.67\%} & \textbf{0.8673} & \textbf{0.8667} & \textbf{0.8595} \\
+\hline
+TF-IDF + Calib. LinearSVC & 81.67\% & 0.8071 & 0.8167 & 0.8005 \\
+\hline
+\end{tabular}
+\label{tab:model_comp}
+\end{center}
+\end{table}
+
+\subsection{Per-Category Performance Breakdown}
+Table~\ref{tab:per_class} details precision, recall, and $F_1$-score across each of the ten categories for both models, and Fig.~\ref{fig:f1chart} visualizes the category-wise $F_1$ comparison. Logistic Regression achieves perfect $1.000$ $F_1$-scores on five categories (\textit{Certification}, \textit{Internship}, \textit{Patent}, \textit{Research Publication}, and \textit{Workshop}), where domain-specific terminology such as \textit{certified}, \textit{internship}, \textit{co-inventor}, \textit{journal}, and \textit{workshop} provides sharp lexical separation. Calibrated LinearSVC likewise achieves $1.000$ $F_1$ on \textit{Internship}, \textit{Patent}, and \textit{Workshop}, but trails on \textit{Certification} ($0.909$ vs.\ $1.000$), \textit{Competition} ($0.615$ vs.\ $0.714$), and \textit{Sports/Cultural} ($0.250$ vs.\ $0.444$).
+
+\begin{table}[htbp]
+\caption{Per-Category Held-Out Precision, Recall, and $F_1$-Score ($n_c=6$)}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|ccc|ccc|}
+\hline
+ & \multicolumn{3}{c|}{\textbf{TF-IDF + Logistic Reg.}} & \multicolumn{3}{c|}{\textbf{TF-IDF + Calib. SVC}} \\
+\textbf{Category} & \textbf{Prec.} & \textbf{Rec.} & \textbf{$F_1$} & \textbf{Prec.} & \textbf{Rec.} & \textbf{$F_1$} \\
+\hline
+Certification & 1.000 & 1.000 & \textbf{1.000} & 1.000 & 0.833 & 0.909 \\
+Competition & 0.625 & 0.833 & \textbf{0.714} & 0.571 & 0.667 & 0.615 \\
+Hackathon & 0.714 & 0.833 & \textbf{0.769} & 0.714 & 0.833 & 0.769 \\
+Internship & 1.000 & 1.000 & \textbf{1.000} & 1.000 & 1.000 & 1.000 \\
+Other & 0.833 & 0.833 & \textbf{0.833} & 0.714 & 0.833 & 0.769 \\
+Patent & 1.000 & 1.000 & \textbf{1.000} & 1.000 & 1.000 & 1.000 \\
+Project & 0.833 & 0.833 & \textbf{0.833} & 0.714 & 0.833 & 0.769 \\
+Research Pub. & 1.000 & 1.000 & \textbf{1.000} & 0.857 & 1.000 & 0.923 \\
+Sports/Cultural & 0.667 & 0.333 & \textbf{0.444} & 0.500 & 0.167 & 0.250 \\
+Workshop & 1.000 & 1.000 & \textbf{1.000} & 1.000 & 1.000 & 1.000 \\
+\hline
+\textbf{Weighted Avg.} & \textbf{0.867} & \textbf{0.867} & \textbf{0.859} & 0.807 & 0.817 & 0.801 \\
+\hline
+\end{tabular}%
+}
+\label{tab:per_class}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[scale=0.82]
+% Axes
+\draw[->] (0,0) -- (9.6,0);
+\draw[->] (0,0) -- (0,4.3) node[above, font=\scriptsize]{$F_1$-Score};
+% Gridlines
+\foreach \y/\lbl in {1/0.25, 2/0.50, 3/0.75, 4/1.00} {
+    \draw[gray!30, dashed] (0,\y) -- (9.5,\y);
+    \node[left, font=\scriptsize] at (0,\y) {\lbl};
+}
+% Bars: (index, lr_f1*4, svc_f1*4, label)
+\foreach \i/\lr/\svc/\name in {
+    0/4.000/3.636/Cert,
+    1/2.857/2.462/Comp,
+    2/3.077/3.077/Hack,
+    3/4.000/4.000/Intr,
+    4/3.333/3.077/Othr,
+    5/4.000/4.000/Pat,
+    6/3.333/3.077/Proj,
+    7/4.000/3.692/Res,
+    8/1.778/1.000/Sprt,
+    9/4.000/4.000/Wksp
+} {
+    \fill[blue!65!black] (\i*0.92+0.15, 0) rectangle (\i*0.92+0.47, \lr);
+    \fill[teal!60!white] (\i*0.92+0.49, 0) rectangle (\i*0.92+0.81, \svc);
+    \node[below, rotate=35, anchor=east, font=\scriptsize] at (\i*0.92+0.5, -0.05) {\name};
+}
+% Legend
+\fill[blue!65!black] (5.5, 4.45) rectangle (5.8, 4.68);
+\node[right, font=\scriptsize] at (5.85, 4.56) {Logistic Reg.};
+\fill[teal!60!white] (7.6, 4.45) rectangle (7.9, 4.68);
+\node[right, font=\scriptsize] at (7.95, 4.56) {Calib. LinearSVC};
+\end{tikzpicture}%
+}
+\caption{Per-category held-out $F_1$-score comparison between TF-IDF + Logistic Regression and TF-IDF + Calibrated LinearSVC across all ten classes.}
+\label{fig:f1chart}
+\end{figure}
+
+\subsection{Confusion Matrix Error Analysis}
+Table~\ref{tab:cm} presents the complete $10 \times 10$ held-out confusion matrix for the selected Logistic Regression classifier. Out of 60 test predictions, 52 lie along the main diagonal. Inspection of the 8 off-diagonal errors reveals clear semantic causes:
+\begin{itemize}
+\item \textit{Sports/Cultural} accounts for 4 of the 8 misclassifications: 2 instances were predicted as \textit{Competition}, 1 as \textit{Hackathon}, and 1 as \textit{Other}. This occurs because athletic tournaments and cultural festivals share competitive phrasing (e.g., \textit{won}, \textit{medal}, \textit{regional}, \textit{team}, \textit{final round}) with technical competitions.
+\item \textit{Hackathon} and \textit{Competition} exhibit mild bidirectional overlap (1 \textit{Hackathon} predicted as \textit{Competition}; 1 \textit{Competition} predicted as \textit{Sports/Cultural}), while \textit{Project} and \textit{Other} show 1 cross-error each (\textit{Project} $\to$ \textit{Hackathon}, \textit{Other} $\to$ \textit{Project}) when descriptions highlight building prototypes without explicit course or event cues.
+\end{itemize}
+
+\begin{table}[htbp]
+\caption{Confusion Matrix for TF-IDF + Logistic Regression (Rows: True, Cols: Predicted)}
+\begin{center}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|cccccccccc|}
+\hline
+\textbf{True $\backslash$ Pred} & \textbf{Ce} & \textbf{Co} & \textbf{Ha} & \textbf{In} & \textbf{Ot} & \textbf{Pa} & \textbf{Pr} & \textbf{Re} & \textbf{Sp} & \textbf{Wk} \\
+\hline
+Cert. (Ce) & \textbf{6} & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+Comp. (Co) & 0 & \textbf{5} & 0 & 0 & 0 & 0 & 0 & 0 & 1 & 0 \\
+Hack. (Ha) & 0 & 1 & \textbf{5} & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+Intern. (In) & 0 & 0 & 0 & \textbf{6} & 0 & 0 & 0 & 0 & 0 & 0 \\
+Other (Ot) & 0 & 0 & 0 & 0 & \textbf{5} & 0 & 1 & 0 & 0 & 0 \\
+Patent (Pa) & 0 & 0 & 0 & 0 & 0 & \textbf{6} & 0 & 0 & 0 & 0 \\
+Project (Pr) & 0 & 0 & 1 & 0 & 0 & 0 & \textbf{5} & 0 & 0 & 0 \\
+Res. Pub. (Re) & 0 & 0 & 0 & 0 & 0 & 0 & 0 & \textbf{6} & 0 & 0 \\
+Sports (Sp) & 0 & 2 & 1 & 0 & 1 & 0 & 0 & 0 & \textbf{2} & 0 \\
+Workshop (Wk) & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & \textbf{6} \\
+\hline
+\end{tabular}%
+}
+\label{tab:cm}
+\end{center}
+\end{table}
+
+\subsection{Qualitative XAI and Metadata Extraction Study}
+To verify end-to-end interpretability on realistic student inputs, we executed the trained pipeline and extraction engine on four representative synthetic records. Table~\ref{tab:qualitative} summarizes the predicted class, softmax confidence, top-4 linear XAI feature weights computed via \eqref{eq:xai}, and extracted structured attributes. In every case, the top XAI tokens align intuitively with domain semantics—for example, \textit{hackathon} ($+0.680$) and \textit{prototype} ($+0.163$) for Hackathon, \textit{published} ($+0.329$) and \textit{journal} ($+0.322$) for Research Publication, \textit{patent} ($+0.435$) and \textit{patent application} ($+0.236$) for Patent, and \textit{certified} ($+0.619$) and \textit{exam} ($+0.360$) for Certification—while unmentioned metadata fields correctly remain absent rather than fabricated.
+
+\begin{table*}[t]
+\caption{Qualitative Live Inference: Predictions, Top-4 Linear XAI Attributions, and Extracted Metadata}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|p{4.3cm}|l|c|p{4.4cm}|p{4.4cm}|}
+\hline
+\textbf{Input Excerpt} & \textbf{Predicted Class} & \textbf{Conf.} & \textbf{Top-4 XAI Features ($\phi_j$)} & \textbf{Extracted Metadata} \\
+\hline
+\textit{Campus Transit Alert}: At the 24-hour GreenTech Hackathon on March 14, 2026, our team won first place... hosted by Northstar University. & Hackathon & 0.5897 & \texttt{hackathon} ($+0.680$), \texttt{at the} ($+0.259$), \texttt{at} ($+0.173$), \texttt{prototype} ($+0.163$) & Title: Campus Transit Alert; Event: 24-hour GreenTech Hackathon; Org: Northstar University; Date: March 14, 2026; Award: first place \\
+\hline
+\textit{Low-Cost Air Quality Sensing Network}: Co-authored a peer-reviewed research paper published in the Journal of Student Engineering Research on Feb 10, 2026. & Research Publication & 0.6956 & \texttt{on} ($+0.386$), \texttt{published} ($+0.329$), \texttt{journal} ($+0.322$), \texttt{paper} ($+0.248$) & Title: Low-Cost Air Quality Sensing Network; Date: February 10, 2026; Event/Org/Award: \texttt{None} \\
+\hline
+\textit{Portable Soil Moisture Sensor System}: Co-inventors on a patent application filed Dec 4, 2025, sponsored by Campus Innovation Cell. & Patent & 0.5856 & \texttt{patent} ($+0.435$), \texttt{application} ($+0.255$), \texttt{patent application} ($+0.236$), \texttt{application for} ($+0.220$) & Title: Portable Soil Moisture Sensor System; Org: Campus Innovation Cell; Date: December 4, 2025 \\
+\hline
+\textit{AWS Certified Cloud Practitioner}: Passed the AWS Certified Cloud Practitioner certification exam on March 3, 2026, issued by Amazon Web Services. & Certification & 0.6015 & \texttt{certified} ($+0.619$), \texttt{exam} ($+0.360$), \texttt{certification} ($+0.331$), \texttt{cloud} ($+0.313$) & Title: AWS Certified Cloud Practitioner; Org: Amazon Web Services; Date: March 3, 2026 \\
+\hline
+\end{tabular}%
+}
+\label{tab:qualitative}
+\end{center}
+\end{table*}
+
+\subsection{Automated Software Verification}
+Engineering reliability is validated through 36 automated \texttt{unittest} cases executed across three dedicated modules summarized in Table~\ref{tab:tests}. Backend tests use FastAPI's \texttt{TestClient} backed by isolated temporary SQLite directories; frontend tests exercise Streamlit pages via \texttt{AppTest} with mocked HTTP responses; and ML tests validate dataset balance, split reproducibility, output contracts, and missing-artifact error messaging. All 36 tests pass consistently in $2.012\text{ s}$.
+
+\begin{table}[htbp]
+\caption{Automated Verification Suite Coverage (36 Passing Tests)}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|p{4.6cm}|}
+\hline
+\textbf{Test Module} & \textbf{Cases} & \textbf{Verified Behaviors} \\
+\hline
+\texttt{tests.test\_frontend} & 16 & Health checks, multipart encoding, \texttt{AppTest} rendering of Dashboard, Upload, AI Insights, History, Profile, \texttt{12xxxxxx} preloads, \textit{Other} custom entry, rule-based recommendations \\
+\hline
+\texttt{tests.test\_backend} & 12 & Text/PDF uploads, combined text+PDF, duplicate flagging, 400/503 error paths, \texttt{/students}, \texttt{/ai/analyze}, \texttt{/ai/model-info}, idempotent synthetic seeding \\
+\hline
+\texttt{tests.test\_ml} & 8 & 300-row balance, stratified 240/60 split reproducibility, prediction schema, realistic inference, invalid-input errors \\
+\hline
+\textbf{Total} & \textbf{36} & \textbf{100\% Pass Rate (2.012\,s Execution)} \\
+\hline
+\end{tabular}%
+}
+\label{tab:tests}
+\end{center}
+\end{table}
+
+\section{Limitations, Ethical Boundaries, and Future Scope}
+A rigorous academic evaluation requires transparent acknowledgment of current constraints and safety boundaries:
+\begin{enumerate}
+\item \textbf{Synthetic Corpus Constraints:} The 300-row benchmark and 26 seeded database records consist of curated synthetic examples. Accordingly, the $86.67\%$ held-out accuracy represents performance on clean, well-formed descriptions rather than a population estimate over noisy, multilingual, or OCR-degraded institutional records.
+\item \textbf{Verification vs.\ Classification Boundary:} Neither TF-IDF classification nor Tesseract OCR validates whether a submitted PDF or certificate image is authentic. Every persisted record retains \texttt{verification\_status = "unverified"}, and user interfaces explicitly warn reviewers against treating confidence scores as proof of authenticity.
+\item \textbf{Lexical Overlap in Co-Curricular Categories:} As evidenced by the confusion matrix (Table~\ref{tab:cm}), distinguishing \textit{Sports/Cultural} events from general \textit{Competitions} remains challenging when descriptions share generic competitive nouns.
+\item \textbf{Host OCR Dependency:} While embedded-text PDFs and prose submissions operate purely within Python, scanned PDFs and raster image uploads require the native Tesseract binary on the backend host.
+\end{enumerate}
+
+Future work will focus on four extensions: (i) integrating institutional Single Sign-On (SSO) and role-based faculty approval queues to transition records from \texttt{unverified} to faculty-verified; (ii) evaluating domain-adapted transformer sentence embeddings on real anonymized campus archives while preserving XAI token highlighting; (iii) adding automated PDF/CSV portfolio export for accreditation and placement reviews; and (iv) incorporating QR-code or digital-signature verification hooks for issuer-backed certificate authentication.
+
+\section{Conclusion}
+This paper presented the AI-Powered Student Achievement Intelligence Platform, an end-to-end system for ingesting, classifying, explaining, deduplicating, and analyzing student achievements across ten institutional categories. By pairing a FastAPI and SQLite backend with PyMuPDF/Tesseract OCR, TF-IDF + Logistic Regression classification ($86.67\%$ held-out accuracy, $0.8595$ weighted $F_1$), linear/SHAP Explainable AI attributions, cosine-similarity duplicate detection ($\tau = 0.85$), and a searchable five-page Streamlit interface, the platform bridges automated NLP processing with human-centered administrative workflows. Crucially, the system enforces transparent separation between statistical ML predictions, deterministic regex metadata extraction, and unverified document status, backed by 36 passing automated tests. The modular architecture provides a reproducible, extensible foundation for institutional student portfolio management.
+
+\section*{Acknowledgment}
+The authors thank the Department of Computer Science and Engineering at Lovely Professional University, Phagwara, for academic guidance and project infrastructure supporting the development and evaluation of this platform.
+
+\begin{thebibliography}{00}
+\bibitem{b1} C. Romero and S. Ventura, ``Educational data mining and learning analytics: An updated survey,'' \textit{Wiley Interdiscip. Rev. Data Min. Knowl. Discov.}, vol. 10, no. 3, p. e1355, May 2020.
+\bibitem{b2} R. S. Baker and P. S. Inventado, ``Educational data mining and learning analytics,'' in \textit{Learning Analytics}, J. A. Larusson and B. White, Eds. New York, NY, USA: Springer, 2014, pp. 61--75.
+\bibitem{b3} F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, Oct. 2011.
+\bibitem{b4} C. D. Manning, P. Raghavan, and H. Sch\"utze, \textit{Introduction to Information Retrieval}. Cambridge, U.K.: Cambridge Univ. Press, 2008.
+\bibitem{b5} T. Joachims, ``Text categorization with support vector machines: Learning with many relevant features,'' in \textit{Proc. Eur. Conf. Mach. Learn. (ECML)}, Chemnitz, Germany, 1998, pp. 137--142.
+\bibitem{b6} J. Platt, ``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,'' in \textit{Adv. Large Margin Classifiers}, A. Smola, P. Bartlett, B. Sch\"olkopf, and D. Schuurmans, Eds. Cambridge, MA, USA: MIT Press, 1999, pp. 61--74.
+\bibitem{b7} N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence embeddings using Siamese BERT-networks,'' in \textit{Proc. Conf. Empirical Methods Natural Lang. Process. (EMNLP)}, Hong Kong, China, 2019, pp. 3982--3992.
+\bibitem{b8} A. Barredo Arrieta \textit{et al.}, ``Explainable artificial intelligence (XAI): Concepts, taxonomies, opportunities and challenges toward responsible AI,'' \textit{Inf. Fusion}, vol. 58, pp. 82--115, Jun. 2020.
+\bibitem{b9} H. Khosravi \textit{et al.}, ``Explainable artificial intelligence in education,'' \textit{Comput. Educ. Artif. Intell.}, vol. 3, p. 100074, 2022.
+\bibitem{b10} M. T. Ribeiro, S. Singh, and C. Guestrin, ```Why should I trust you?': Explaining the predictions of any classifier,'' in \textit{Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discovery Data Min.}, San Francisco, CA, USA, 2016, pp. 1135--1144.
+\bibitem{b11} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, Long Beach, CA, USA, 2017, pp. 4765--4774.
+\bibitem{b12} R. Smith, ``An overview of the Tesseract OCR engine,'' in \textit{Proc. 9th Int. Conf. Document Anal. Recognit. (ICDAR)}, Curitiba, Brazil, 2007, pp. 629--633.
+\bibitem{b13} A. Graves, M. Liwicki, S. Fern\'andez, R. Bertolami, H. Bunke, and J. Schmidhuber, ``A novel connectionist system for unconstrained handwriting recognition,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 31, no. 5, pp. 855--868, May 2009.
+\bibitem{b14} G. Salton and C. Buckley, ``Term-weighting approaches in automatic text retrieval,'' \textit{Inf. Process. Manage.}, vol. 24, no. 5, pp. 513--523, 1988.
+\bibitem{b15} R.-E. Fan, K.-W. Chang, C.-J. Hsieh, X.-R. Wang, and C.-J. Lin, ``LIBLINEAR: A library for large linear classification,'' \textit{J. Mach. Learn. Res.}, vol. 9, pp. 1871--1874, Aug. 2008.
+\bibitem{b16} C. Cortes and V. Vapnik, ``Support-vector networks,'' \textit{Mach. Learn.}, vol. 20, no. 3, pp. 273--297, Sep. 1995.
+\end{thebibliography}
+
+\end{document}

@@ -117,6 +117,7 @@ def build_tfidf_pipeline(classifier: Any) -> Pipeline:
                     preprocessor=normalize_text,
                     lowercase=False,
                     ngram_range=(1, 2),
+                    stop_words="english",
                 ),
             ),
             ("classifier", classifier),

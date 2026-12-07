@@ -14,6 +14,7 @@ from PIL import Image
 
 from achievement_platform.dataset.loader import SUPPORTED_CATEGORIES
 from src.backend.main import create_app
+from src.database.seed import seed_database
 from src.extraction.information_extractor import extract_information
 from src.ocr.image_reader import OCRUnavailableError
 
@@ -247,6 +248,79 @@ class BackendIntegrationTests(unittest.TestCase):
         self.assertEqual(summary["duplicate_count"], 1)
         self.assertEqual(summary["category_distribution"]["Hackathon"], 2)
         self.assertEqual(first["predicted_category"], "Hackathon")
+
+    def test_student_name_persistence_and_directory_endpoint(self) -> None:
+        response = self.client.post(
+            "/students/12547888/achievements",
+            data={
+                "student_name": "Aarav Sharma",
+                "text": "Title: Campus Transit Alert\nWon first place at GreenTech Hackathon.",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        payload = response.json()
+        self.assertEqual(payload["student_id"], "12547888")
+        self.assertEqual(payload["student_name"], "Aarav Sharma")
+
+        directory_response = self.client.get("/students")
+        self.assertEqual(directory_response.status_code, 200)
+        directory = directory_response.json()
+        self.assertEqual(directory["total_students"], 1)
+        self.assertEqual(directory["students"][0]["student_id"], "12547888")
+        self.assertEqual(directory["students"][0]["student_name"], "Aarav Sharma")
+        self.assertEqual(directory["students"][0]["achievement_count"], 1)
+
+        profile_response = self.client.get("/students/12547888/achievements")
+        self.assertEqual(profile_response.status_code, 200)
+        self.assertEqual(profile_response.json()["student_name"], "Aarav Sharma")
+
+    def test_synthetic_seed_populates_12_prefixed_students_and_is_idempotent(self) -> None:
+        inserted = seed_database(self.database_path)
+        self.assertGreaterEqual(inserted, 20)
+        self.assertEqual(seed_database(self.database_path), 0)
+
+        directory = self.client.get("/students").json()
+        self.assertGreaterEqual(directory["total_students"], 10)
+        for student in directory["students"]:
+            self.assertTrue(student["student_id"].startswith("12"))
+            self.assertTrue(student["student_name"])
+        self.assertTrue(
+            any(student["student_id"] == "12547888" for student in directory["students"])
+        )
+
+    def test_ai_analyze_and_model_info_endpoints(self) -> None:
+        self._submit_hackathon_text("12547888")
+
+        analyze_response = self.client.post(
+            "/ai/analyze",
+            json={
+                "text": (
+                    "Title: Campus Transit Alert\n"
+                    "At the GreenTech Hackathon on June 12, 2025, our team won first place."
+                )
+            },
+        )
+        self.assertEqual(analyze_response.status_code, 200, analyze_response.text)
+        analysis = analyze_response.json()
+        self.assertEqual(analysis["predicted_category"], "Hackathon")
+        self.assertEqual(len(analysis["category_probabilities"]), len(SUPPORTED_CATEGORIES))
+        self.assertGreater(len(analysis["features"]), 0)
+        self.assertNotIn("at", [f["feature"] for f in analysis["features"]])
+        self.assertNotIn("the", [f["feature"] for f in analysis["features"]])
+        self.assertGreater(len(analysis["supporting_features"]), 0)
+        self.assertGreater(len(analysis["token_highlights"]), 0)
+        self.assertIn("runner_up_category", analysis["contrastive"])
+        self.assertGreater(len(analysis["counterfactual"]["masked_words"]), 0)
+        self.assertGreater(analysis["counterfactual"]["probability_drop"], 0.0)
+        self.assertIn("decision_score", analysis["decision_math"])
+        self.assertEqual(analysis["extracted_information"]["event_name"], "GreenTech Hackathon")
+        self.assertGreater(len(analysis["similar_achievements"]), 0)
+
+        model_info_response = self.client.get("/ai/model-info")
+        self.assertEqual(model_info_response.status_code, 200)
+        model_info = model_info_response.json()
+        self.assertIn(model_info["selected_model"], model_info["models"])
+        self.assertEqual(model_info["dataset_rows"], 300)
 
 
 if __name__ == "__main__":

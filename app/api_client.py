@@ -116,11 +116,15 @@ def check_backend_health(base_url: str | None = None) -> tuple[bool, str]:
 def build_submission_payload(
     text: str | None,
     uploaded_file: UploadFileLike | None,
+    student_name: str | None = None,
 ) -> tuple[bytes, str]:
     """Encode the backend's multipart form fields and optional file."""
     if text is not None and not isinstance(text, str):
         raise ValueError("Achievement description must be text.")
+    if student_name is not None and not isinstance(student_name, str):
+        raise ValueError("Student name must be text.")
     normalized_text = text.strip() if text else ""
+    normalized_name = " ".join(student_name.split()).strip() if student_name else ""
 
     file_bytes: bytes | None = None
     filename = ""
@@ -141,6 +145,14 @@ def build_submission_payload(
     boundary = f"----AchievementPlatform{uuid.uuid4().hex}"
     boundary_bytes = boundary.encode("ascii")
     parts: list[bytes] = []
+    if normalized_name:
+        parts.extend(
+            [
+                b"--" + boundary_bytes + b"\r\n",
+                b'Content-Disposition: form-data; name="student_name"\r\n\r\n',
+                normalized_name.encode("utf-8") + b"\r\n",
+            ]
+        )
     if normalized_text:
         parts.extend(
             [
@@ -175,11 +187,16 @@ def submit_achievement(
     text: str | None = None,
     uploaded_file: UploadFileLike | None = None,
     base_url: str | None = None,
+    student_name: str | None = None,
 ) -> dict[str, object]:
     """Submit text and/or a supported document using the agreed API contract."""
     if not isinstance(student_id, str) or not student_id.strip():
         raise ValueError("Enter a student ID.")
-    payload, content_type = build_submission_payload(text, uploaded_file)
+    payload, content_type = build_submission_payload(
+        text,
+        uploaded_file,
+        student_name=student_name,
+    )
     api_url = _validated_base_url(base_url)
     encoded_student_id = quote(student_id.strip(), safe="")
     result = _request_json(
@@ -264,4 +281,57 @@ def fetch_student_achievements(
         or not isinstance(result.get("total_achievements"), int)
     ):
         raise BackendAPIError("Backend returned an invalid student profile.")
+    return result
+
+
+def fetch_students(base_url: str | None = None) -> dict[str, object]:
+    """Fetch registered students and their names for dropdown lookup."""
+    api_url = _validated_base_url(base_url)
+    result = _request_json(f"{api_url}/students")
+    students = result.get("students")
+    total = result.get("total_students")
+    if (
+        not isinstance(students, list)
+        or not isinstance(total, int)
+        or isinstance(total, bool)
+        or total < 0
+        or any(not isinstance(student, dict) for student in students)
+    ):
+        raise BackendAPIError("Backend returned an invalid student directory.")
+    return result
+
+
+def analyze_achievement_with_ai(
+    text: str,
+    base_url: str | None = None,
+) -> dict[str, object]:
+    """Run interactive ML prediction, XAI feature attribution, and similarity scan."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Enter achievement text to analyze.")
+    api_url = _validated_base_url(base_url)
+    payload = json.dumps({"text": text.strip()}).encode("utf-8")
+    result = _request_json(
+        f"{api_url}/ai/analyze",
+        data=payload,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    if (
+        not isinstance(result.get("predicted_category"), str)
+        or not isinstance(result.get("category_probabilities"), list)
+        or not isinstance(result.get("features"), list)
+    ):
+        raise BackendAPIError("Backend returned an invalid AI analysis response.")
+    return result
+
+
+def fetch_ai_model_info(base_url: str | None = None) -> dict[str, object]:
+    """Fetch trained model evaluation metrics and architecture details."""
+    api_url = _validated_base_url(base_url)
+    result = _request_json(f"{api_url}/ai/model-info")
+    if (
+        not isinstance(result.get("selected_model"), str)
+        or not isinstance(result.get("models"), dict)
+    ):
+        raise BackendAPIError("Backend returned invalid model metadata.")
     return result

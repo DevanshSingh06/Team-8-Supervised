@@ -58,3 +58,40 @@ def find_duplicate(
         achievement_id=candidates[best_position][0],
         similarity=best_similarity,
     )
+
+
+def find_similar_achievements(
+    text: str,
+    existing_achievements: Sequence[AchievementRecord],
+    *,
+    top_k: int = 5,
+) -> list[tuple[AchievementRecord, float]]:
+    """Return the top-k most similar existing records using TF-IDF cosine similarity."""
+    if not isinstance(text, str):
+        raise ValueError("Achievement text must be a string.")
+    if top_k < 1:
+        raise ValueError("top_k must be a positive integer.")
+
+    normalized_text = normalize_text(text)
+    if not any(len(token) > 1 for token in normalized_text.split()):
+        return []
+
+    candidates: list[tuple[AchievementRecord, str]] = []
+    for record in existing_achievements:
+        candidate_text = normalize_text(record.raw_text)
+        if any(len(token) > 1 for token in candidate_text.split()):
+            candidates.append((record, candidate_text))
+    if not candidates:
+        return []
+
+    vectorizer = TfidfVectorizer()
+    matrix = vectorizer.fit_transform(
+        [normalized_text, *(candidate_text for _, candidate_text in candidates)]
+    )
+    similarities = cosine_similarity(matrix[0:1], matrix[1:]).ravel()
+    ranked_indices = np.argsort(similarities)[::-1][:top_k]
+    return [
+        (candidates[int(idx)][0], round(float(similarities[int(idx)]), 4))
+        for idx in ranked_indices
+        if float(similarities[int(idx)]) > 0.0
+    ]

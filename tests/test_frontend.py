@@ -13,6 +13,7 @@ from app.api_client import (
     BackendAPIError,
     check_backend_health,
     fetch_achievements,
+    fetch_students,
     get_api_base_url,
     submit_achievement,
 )
@@ -252,6 +253,104 @@ class FrontendHealthTests(unittest.TestCase):
             recommend_opportunities(set(), total_achievements=0),
             ["Submit an achievement to receive category-based opportunity suggestions."],
         )
+
+    @patch("app.api_client.urlopen")
+    def test_fetch_students_parses_directory(self, urlopen: MagicMock) -> None:
+        urlopen.return_value = FakeResponse(
+            json.dumps(
+                {
+                    "total_students": 1,
+                    "students": [
+                        {
+                            "student_id": "12547888",
+                            "student_name": "Aarav Sharma",
+                            "achievement_count": 3,
+                            "created_at": "2026-04-15T09:00:00+00:00",
+                        }
+                    ],
+                }
+            ).encode()
+        )
+        result = fetch_students("http://backend.test")
+        self.assertEqual(result["total_students"], 1)
+        self.assertEqual(result["students"][0]["student_id"], "12547888")
+
+    @patch("app.api_client.urlopen", side_effect=URLError("connection refused"))
+    def test_upload_and_profile_pages_preload_dropdown_options(self, _: MagicMock) -> None:
+        upload_page = Path(__file__).resolve().parents[1] / "app" / "pages" / "upload.py"
+        upload_app = AppTest.from_file(str(upload_page)).run()
+        self.assertFalse(upload_app.exception)
+        self.assertGreaterEqual(len(upload_app.selectbox), 3)
+        self.assertIn("12547888 — Aarav Sharma", upload_app.selectbox[0].options)
+        self.assertIn("Aarav Sharma", upload_app.selectbox[1].options)
+        self.assertGreater(len(upload_app.selectbox[2].options), 5)
+        self.assertIn("Other (enter custom achievement)", upload_app.selectbox[2].options)
+
+        upload_app.selectbox[0].select("12547888 — Aarav Sharma").run()
+        self.assertFalse(upload_app.exception)
+        self.assertEqual(upload_app.selectbox[1].value, "Aarav Sharma")
+
+        upload_app.selectbox[2].select("Other (enter custom achievement)").run()
+        self.assertFalse(upload_app.exception)
+        self.assertEqual(upload_app.text_area[0].value, "")
+        self.assertEqual(len(upload_app.text_input), 1)
+
+        profile_page = Path(__file__).resolve().parents[1] / "app" / "pages" / "profile.py"
+        profile_app = AppTest.from_file(str(profile_page)).run()
+        self.assertFalse(profile_app.exception)
+        self.assertGreaterEqual(len(profile_app.selectbox), 2)
+        self.assertIn("12547888 — Aarav Sharma", profile_app.selectbox[0].options)
+        self.assertIn("Aarav Sharma", profile_app.selectbox[1].options)
+
+    @patch("app.api_client.urlopen")
+    def test_achievements_page_renders_searchable_filters(self, urlopen: MagicMock) -> None:
+        achievements_page = (
+            Path(__file__).resolve().parents[1] / "app" / "pages" / "achievements.py"
+        )
+        urlopen.return_value = FakeResponse(
+            json.dumps(
+                {
+                    "total_achievements": 1,
+                    "achievements": [
+                        {
+                            "id": 1,
+                            "student_id": "12547888",
+                            "student_name": "Aarav Sharma",
+                            "raw_text": "Won first place at GreenTech Hackathon.",
+                            "source_type": "text",
+                            "source_filename": None,
+                            "predicted_category": "Hackathon",
+                            "confidence": 0.92,
+                            "title": "Campus Transit Alert",
+                            "event_name": "GreenTech Hackathon",
+                            "organization": "Northstar University",
+                            "achievement_date": "March 14, 2026",
+                            "award_or_rank": "first place",
+                            "is_duplicate": False,
+                            "duplicate_of_id": None,
+                            "verification_status": "unverified",
+                            "created_at": "2026-04-15T09:00:00+00:00",
+                        }
+                    ],
+                }
+            ).encode()
+        )
+        achievements_app = AppTest.from_file(str(achievements_page)).run()
+        self.assertFalse(achievements_app.exception)
+        self.assertEqual(len(achievements_app.selectbox), 4)
+        self.assertIn("12547888", achievements_app.selectbox[0].options)
+        self.assertIn("Aarav Sharma", achievements_app.selectbox[1].options)
+
+    @patch("app.api_client.urlopen", side_effect=URLError("connection refused"))
+    def test_ai_insights_page_renders_without_backend(self, _: MagicMock) -> None:
+        ai_page = (
+            Path(__file__).resolve().parents[1] / "app" / "pages" / "ai_insights.py"
+        )
+        ai_app = AppTest.from_file(str(ai_page)).run()
+        self.assertFalse(ai_app.exception)
+        self.assertEqual(ai_app.title[0].value, "AI Intelligence & Explainability")
+        self.assertGreaterEqual(len(ai_app.selectbox), 1)
+        self.assertGreaterEqual(len(ai_app.text_area), 1)
 
 
 if __name__ == "__main__":
