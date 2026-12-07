@@ -4,6 +4,11 @@ import streamlit as st
 
 CUSTOM_CSS = """
 <style>
+/* Hide Streamlit's built-in Deploy button in local/demo mode */
+[data-testid="stAppDeployButton"] {
+    display: none !important;
+}
+
 /* Subtle ambient backdrop */
 [data-testid="stAppViewContainer"] {
     background-image:
