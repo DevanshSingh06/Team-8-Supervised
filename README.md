@@ -47,6 +47,13 @@ Start Streamlit in a second terminal:
 streamlit run app\streamlit_app.py
 ```
 
+Or launch both backend and frontend in a single command (also used for one-click
+Streamlit Community Cloud deployment):
+
+```powershell
+streamlit run streamlit_cloud_app.py
+```
+
 The frontend defaults to `http://127.0.0.1:8000`. Configure another backend
 URL with `BACKEND_URL`, or enter it in the Streamlit sidebar:
 

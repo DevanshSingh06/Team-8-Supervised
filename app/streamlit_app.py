@@ -3,7 +3,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+APP_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP_DIR.parent))
 
 import streamlit as st
 
@@ -32,11 +33,11 @@ def run() -> None:
     )
     navigation = st.navigation(
         [
-            st.Page("pages/dashboard.py", title="Dashboard", icon="📊", default=True),
-            st.Page("pages/upload.py", title="Upload Achievement", icon="📄"),
-            st.Page("pages/ai_insights.py", title="AI Intelligence & XAI", icon="🤖"),
-            st.Page("pages/achievements.py", title="Achievement History", icon="🏆"),
-            st.Page("pages/profile.py", title="Student Profile", icon="👤"),
+            st.Page(str(APP_DIR / "pages" / "dashboard.py"), title="Dashboard", icon="📊", default=True),
+            st.Page(str(APP_DIR / "pages" / "upload.py"), title="Upload Achievement", icon="📄"),
+            st.Page(str(APP_DIR / "pages" / "ai_insights.py"), title="AI Intelligence & XAI", icon="🤖"),
+            st.Page(str(APP_DIR / "pages" / "achievements.py"), title="Achievement History", icon="🏆"),
+            st.Page(str(APP_DIR / "pages" / "profile.py"), title="Student Profile", icon="👤"),
         ]
     )
     navigation.run()
